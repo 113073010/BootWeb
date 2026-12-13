@@ -17,15 +17,19 @@
 #define FDT_NOP			4U
 #define FDT_END			9U
 
-#define UBI_PART_FRONT_BLKS	MTD8_K2_NR_BLKS /* 384 (legacy mtd8 range) */
+#define UBI_PART_FRONT_BLKS	MTD8_K2_NR_BLKS
+#ifdef SOC_ZX279132
+#define UBI_PART_MIN_GOOD	1440U
+#else
 #define UBI_PART_MIN_GOOD	1500U
+#endif
 
 static int find_state_block(uint32_t *blk_out)
 {
 	int b;
-	/* Use the last good block of mtd6 (normally block 51 @ 0x660000) */
+	/* Search backwards in rear half of mtd6 (e.g. block 51 @ 0x660000, or block 183 @ 0x16e0000) */
 	for (b = (int)(MTD6_MW_START_BLK + MTD6_MW_NR_BLKS - 1);
-	     b >= (int)MTD6_MW_START_BLK + 4; b--) {
+	     b >= (int)(MTD6_MW_START_BLK + (MTD6_MW_NR_BLKS / 2U)); b--) {
 		if (!nand_block_is_bad((uint32_t)b)) {
 			*blk_out = (uint32_t)b;
 			return 0;
@@ -115,10 +119,49 @@ static int parse_hex_byte(const char *s, uint8_t *out)
 	return 0;
 }
 
+static int read_ptag_identity(uint8_t mac[6], int *mac_ok, char sn[32])
+{
+	static uint8_t pg[NAND_PAGE_SIZE];
+	uint32_t b, pos;
+
+	*mac_ok = 0;
+	sn[0] = '\0';
+
+	for (b = 0; b < MTD3_PTAG_NR_BLKS; b++) {
+		uint32_t blk = MTD3_PTAG_START_BLK + b;
+		if (nand_block_is_bad(blk))
+			continue;
+		if (nand_read_page(blk, 0, pg) != 0)
+			continue;
+		if (bw_memcmp(pg, "TAGH", 4) != 0)
+			continue;
+		pos = 20U;
+		while (pos + 6U <= NAND_PAGE_SIZE) {
+			uint16_t tag = le16_r(pg + pos);
+			uint16_t alen = le16_r(pg + pos + 4U);
+			uint32_t step = (6U + alen + 3U) & ~3U;
+			if (tag == 0xffffU || alen == 0U || pos + 6U + alen > NAND_PAGE_SIZE)
+				break;
+			if (tag == 0x0100U && alen == 6U && (pg[pos + 6U] & 1U) == 0U) {
+				bw_memcpy(mac, pg + pos + 6U, 6U);
+				*mac_ok = 1;
+			} else if (tag == 0x0300U && alen > 0U && alen < 32U) {
+				bw_memcpy(sn, pg + pos + 6U, alen);
+				sn[alen] = '\0';
+			}
+			if (!step)
+				break;
+			pos += step;
+		}
+		return (*mac_ok || sn[0]) ? 0 : -1;
+	}
+	return -1;
+}
+
 static int read_uboot_ethaddr(uint8_t mac[6])
 {
 	static uint8_t env_pg[NAND_PAGE_SIZE];
-	uint32_t env_blk = MTD1_UBOOT_START_BLK + 5U; /* mtd1 + 0xA0000 */
+	uint32_t env_blk = MTD1_ENV_START_BLK;
 	uint32_t pg;
 	int i;
 
@@ -152,18 +195,45 @@ static int read_uboot_ethaddr(uint8_t mac[6])
 void zxbw_get_identity(uint8_t mac[6], char sn[32])
 {
 	struct zxbw_state st;
+	uint8_t ptag_mac[6];
+	char ptag_sn[32];
+	int ptag_mac_ok = 0;
 
+	ptag_sn[0] = '\0';
 	if (zxbw_load_state(&st) == 0 && st.mac_valid) {
 		bw_memcpy(mac, st.mac, 6);
-	} else if (read_uboot_ethaddr(mac) != 0) {
-		mac[0] = 0x02; mac[1] = 0x76; mac[2] = 0x10;
-		mac[3] = 0x00; mac[4] = 0x00; mac[5] = 0x01;
+	} else {
+		read_ptag_identity(ptag_mac, &ptag_mac_ok, ptag_sn);
+		if (ptag_mac_ok) {
+			bw_memcpy(mac, ptag_mac, 6);
+		} else if (read_uboot_ethaddr(mac) != 0) {
+			mac[0] = 0x02; mac[1] = 0x76;
+#ifdef SOC_ZX279132
+			mac[2] = 0x15;
+#else
+			mac[2] = 0x10;
+#endif
+			mac[3] = 0x00; mac[4] = 0x00; mac[5] = 0x01;
+		}
 	}
 
 	if (st.sn[0]) {
 		bw_strlcpy(sn, st.sn, 32);
 	} else {
-		bw_strlcpy(sn, hw_is_f7610m0() ? "ZTE-F7610M0" : "ZTE-F7610U", 32);
+		if (!ptag_sn[0]) {
+			uint8_t dummy[6];
+			int dummy_ok = 0;
+			read_ptag_identity(dummy, &dummy_ok, ptag_sn);
+		}
+		if (ptag_sn[0]) {
+			bw_strlcpy(sn, ptag_sn, 32);
+		} else {
+#ifdef SOC_ZX279132
+			bw_strlcpy(sn, "ZTE-G7615", 32);
+#else
+			bw_strlcpy(sn, hw_is_f7610m0() ? "ZTE-F7610M0" : "ZTE-F7610U", 32);
+#endif
+		}
 	}
 }
 
@@ -574,10 +644,16 @@ static int fdt_next_token(const uint8_t *dtb, uint32_t struct_end, uint32_t stri
 
 static int is_legacy_merged_part(const char *name)
 {
+#ifdef SOC_ZX279132
+	return (bw_strcmp(name, "partition@6700000") == 0 ||
+		bw_strcmp(name, "partition@9900000") == 0 ||
+		bw_strcmp(name, "partition@cb00000") == 0);
+#else
 	return (bw_strcmp(name, "partition@6680000") == 0 ||
 		bw_strcmp(name, "partition@7680000") == 0 ||
 		bw_strcmp(name, "partition@8680000") == 0 ||
 		bw_strcmp(name, "partition@9e80000") == 0);
+#endif
 }
 
 static int patch_inner_dtb_large_ubi(uint8_t *dtb, uint32_t dtb_len)
@@ -618,7 +694,11 @@ static int patch_inner_dtb_large_ubi(uint8_t *dtb, uint32_t dtb_len)
 		if (tok == FDT_BEGIN_NODE) {
 			depth++;
 			if (!in_del) {
+#ifdef SOC_ZX279132
+				if (bw_strcmp(sname, "partition@3f00000") == 0) {
+#else
 				if (bw_strcmp(sname, "partition@3680000") == 0) {
+#endif
 					in_k2 = 1;
 					k2_depth = depth;
 				} else if (is_legacy_merged_part(sname)) {
@@ -631,10 +711,17 @@ static int patch_inner_dtb_large_ubi(uint8_t *dtb, uint32_t dtb_len)
 			    bw_strcmp(sname, "reg") == 0 && plen == 8U) {
 				uint32_t p_addr = be32_r(dtb + pval_off);
 				uint32_t p_size = be32_r(dtb + pval_off + 4U);
+#ifdef SOC_ZX279132
+				if (p_addr == 0x03f00000U && p_size != 0x0c100000U) {
+					be32_w(dtb + pval_off + 4U, 0x0c100000U);
+					modified = 1;
+				}
+#else
 				if (p_addr == 0x03680000U && p_size != 0x0c980000U) {
 					be32_w(dtb + pval_off + 4U, 0x0c980000U);
 					modified = 1;
 				}
+#endif
 			}
 		} else if (tok == FDT_END_NODE) {
 			if (in_del && depth == del_depth) {
@@ -1287,8 +1374,8 @@ int validate_bootweb_uimage(const uint8_t *img, size_t img_len,
 		bsnprintf(msg_buf, msg_sz, "架构或镜像类型不匹配（非 ARM64 Standalone BootWeb）");
 		return -1;
 	}
-	if (bw_strncmp((const char *)(img + 32U), "F7610U BootWeb", 14U) != 0) {
-		bsnprintf(msg_buf, msg_sz, "镜像标识不是 F7610U BootWeb");
+	if (bw_strncmp((const char *)(img + 32U), BOOTWEB_IH_NAME, BOOTWEB_IH_NAME_LEN) != 0) {
+		bsnprintf(msg_buf, msg_sz, "镜像标识不是 %s", BOOTWEB_IH_NAME);
 		return -1;
 	}
 

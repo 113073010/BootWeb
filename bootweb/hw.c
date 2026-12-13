@@ -295,7 +295,12 @@ void gpio_init(void)
 	};
 	size_t i;
 
+#ifdef SOC_ZX279132
+	/* Ensure external/internal PHYs are out of reset */
+	gpio_set_output(GPIO_PHY_RST, 1);
+#else
 	mmio_w32(LSP0CRPM_BASE + 0x40U, mmio_r32(LSP0CRPM_BASE + 0x40U) | 0x1U);
+#endif
 	for (i = 0; i < sizeof(btns) / sizeof(btns[0]); i++) {
 		uint32_t b = btns[i] >> 4;
 		uint32_t m = 1U << (btns[i] & 15U);
@@ -343,8 +348,12 @@ void soc_reset(void)
 	bprintf("[BootWeb] Rebooting SoC...\n");
 	uart_flush();
 	mdelay(20);
+#ifdef SOC_ZX279132
+	mmio_w32(TOPCRM_BASE + 0x204U, 1U);
+#else
 	mmio_w32(TOPCRM_BASE + 0x04U, 0x103U);
 	mmio_w32(TOPCRM_BASE + 0x48U, 0x1U);
+#endif
 	for (;;)
 		mdelay(100);
 }
@@ -605,13 +614,50 @@ static int is_writable_block(uint32_t block)
 	return 0;
 }
 
+static uint8_t g_nand_mfr;
+static uint8_t g_nand_2plane;
+
+static int is_two_plane_spinand(const uint8_t id[4])
+{
+	switch (id[0]) {
+	case 0x2cU: /* Micron / ESMT M79A */
+		return id[1] == 0x24U || id[1] == 0x25U ||
+		       id[1] == 0x36U || id[1] == 0x9fU;
+	case 0xc2U: /* Macronix */
+		return id[1] == 0x20U || id[1] == 0x22U ||
+		       id[1] == 0x24U || id[1] == 0xa0U ||
+		       id[1] == 0xa4U;
+	case 0x01U: /* SkyHigh */
+		return id[1] == 0x25U || id[1] == 0x35U;
+	case 0xe5U: /* Dosilicon */
+		return id[1] == 0x72U || id[1] == 0x22U;
+	case 0xbaU: /* Zetta */
+		return id[1] == 0x72U;
+	case 0xefU: /* Winbond W25N04KV */
+		return id[1] == 0xaaU && id[2] == 0x23U;
+	default:
+		return 0;
+	}
+}
+
+static inline uint32_t spinand_col(uint32_t block, uint32_t col)
+{
+	return g_nand_2plane ? (col | ((block & 1U) << 12)) : col;
+}
+
 int nand_init(uint8_t id_out[4])
 {
 	uint8_t cfg = 0;
 	uint8_t need = 0x10U;
 
+#ifdef SOC_ZX279132
+	/* Enable SPIFC clocks and ensure CS0 is selected (bit 29 = 0) */
+	mmio_w32(LSP0CRPM_BASE + 0x2cU, mmio_r32(LSP0CRPM_BASE + 0x2cU) | 0x13U);
+	mmio_w32(LSP0CRPM_BASE + 0x3cU, mmio_r32(LSP0CRPM_BASE + 0x3cU) & ~0x20000000U);
+#else
 	/* Enable SPIFC wclk & pclk */
 	mmio_w32(LSP0CRPM_BASE + 0x3cU, mmio_r32(LSP0CRPM_BASE + 0x3cU) | 0xc0U);
+#endif
 	udelay(10);
 
 	bw_memset(id_out, 0, 4);
@@ -621,6 +667,11 @@ int nand_init(uint8_t id_out[4])
 		if (spifc_exec(0x9f, 0, 0, 1, 0, NULL, id_out, 3) != 0)
 			return -1;
 	}
+	g_nand_mfr = id_out[0];
+	g_nand_2plane = (uint8_t)is_two_plane_spinand(id_out);
+	if (g_nand_2plane)
+		bprintf("[NAND] 2-plane SPI-NAND mode enabled (id=%02x %02x)\n",
+			id_out[0], id_out[1]);
 
 	/* Unlock all blocks & ensure internal ECC (and Winbond BUF=1) is enabled */
 	if (spinand_set_feature(0xa0, 0x00) != 0)
@@ -648,7 +699,7 @@ int nand_block_is_bad(uint32_t block)
 		uint32_t page_idx = block * NAND_PAGES_PER_BLK + p;
 		if (spinand_load_page_to_cache(page_idx, NULL) != 0)
 			return 1;
-		if (spifc_exec(0x03, 2, NAND_PAGE_SIZE, 1, 0, NULL, oob, 2) != 0)
+		if (spifc_exec(0x03, 2, spinand_col(block, NAND_PAGE_SIZE), 1, 0, NULL, oob, 2) != 0)
 			return 1;
 		if (oob[0] != 0xffU)
 			return 1;
@@ -667,12 +718,17 @@ int nand_read_page(uint32_t block, uint32_t page, uint8_t *buf)
 	page_idx = block * NAND_PAGES_PER_BLK + page;
 	if (spinand_load_page_to_cache(page_idx, &st) != 0)
 		return -1;
-	/* ECC status bits[5:4] == 2 indicates uncorrectable ECC on HYF2GQ4 */
-	if ((st & 0x30U) == 0x20U)
+	/* Micron 8-bit ECC (0x2c): bits[6:4] == 2 is uncorrectable; HYF2GQ4 uses bits[5:4] == 2 */
+	if (g_nand_mfr == 0x2cU) {
+		if ((st & 0x70U) == 0x20U)
+			bprintf("[NAND] warn: uncorrectable ECC blk=%u pg=%u st=0x%02x\n",
+				block, page, st);
+	} else if ((st & 0x30U) == 0x20U) {
 		bprintf("[NAND] warn: uncorrectable ECC blk=%u pg=%u st=0x%02x\n",
 			block, page, st);
+	}
 
-	return spifc_exec(0x03, 2, 0, 1, 0, NULL, buf, NAND_PAGE_SIZE);
+	return spifc_exec(0x03, 2, spinand_col(block, 0U), 1, 0, NULL, buf, NAND_PAGE_SIZE);
 }
 
 int nand_erase_block(uint32_t block)
@@ -712,7 +768,7 @@ int nand_write_page(uint32_t block, uint32_t page, const uint8_t *buf)
 	row_addr = block * NAND_PAGES_PER_BLK + page;
 	if (spinand_write_enable() != 0)
 		return -1;
-	if (spifc_exec(0x02, 2, 0, 0, 1, buf, NULL, NAND_PAGE_SIZE) != 0)
+	if (spifc_exec(0x02, 2, spinand_col(block, 0U), 0, 1, buf, NULL, NAND_PAGE_SIZE) != 0)
 		return -1;
 	if (spifc_exec(0x10, 3, row_addr, 0, 0, NULL, NULL, 0) != 0)
 		return -1;
@@ -725,6 +781,38 @@ int nand_write_page(uint32_t block, uint32_t page, const uint8_t *buf)
 	return 0;
 }
 
+#ifdef SOC_ZX279132
+static const struct mtd_info_entry g_mtd_table_g7615[11] = {
+	{ "u-boot",         0x0000000U, 0x0300000U },
+	{ "others",         0x0300000U, 0x0200000U },
+	{ "parameter_tags", 0x0500000U, 0x0200000U },
+	{ "wlan",           0x0700000U, 0x0200000U },
+	{ "usercfg",        0x0900000U, 0x0800000U },
+	{ "middle",         0x1100000U, 0x0600000U },
+	{ "kernel1",        0x1700000U, 0x2800000U },
+	{ "kernel2",        0x3f00000U, 0x2800000U },
+	{ "osgi1",          0x6700000U, 0x3200000U },
+	{ "osgi2",          0x9900000U, 0x3200000U },
+	{ "plugin_data",    0xcb00000U, 0x3500000U },
+};
+
+int hw_is_f7610m0(void)
+{
+	return 0;
+}
+
+const char *hw_get_model_name(void)
+{
+	return "ZXHN G7615 (256MB)";
+}
+
+const struct mtd_info_entry *get_mtd_table(uint32_t *count)
+{
+	if (count)
+		*count = 11U;
+	return g_mtd_table_g7615;
+}
+#else
 static const struct mtd_info_entry g_mtd_table_f7610u[13] = {
 	{ "bootrom",        0x0000000U, 0x0020000U },
 	{ "u-boot",         0x0020000U, 0x00e0000U },
@@ -814,6 +902,7 @@ const struct mtd_info_entry *get_mtd_table(uint32_t *count)
 		*count = 13U;
 	return g_mtd_table_f7610u;
 }
+#endif
 
 int nand_read_mtd_range(uint32_t mtd_idx, uint32_t offset, uint8_t *out, uint32_t len)
 {

@@ -17,18 +17,36 @@
 #define SYNTH_UBI_MAX_SIZE	(108UL * 1024 * 1024)
 
 /* SoC MMIO bases */
+#define SYSCTRL_BASE		0x10e00000UL
 #define LSP0CRPM_BASE		0x10d00000UL
 #define UART0_BASE		0x10d0d000UL
 #define SPIFC_BASE		0x10d0f000UL
 #define GPIO_BASE		0x10d10000UL
 #define TOPCRM_BASE		0x10e10000UL
+#define PINMUX1_BASE		0x10e20000UL
 #define LSP1CRPM_BASE		0x14f00000UL
 #define MDIO_BASE		0x14f01000UL
 #define EFUSE_BASE		0x14f0d000UL
 #define PON_BASE		0x17000000UL
 #define PP_BASE			0x18000000UL
+#define PPU_CFG_BASE		0x18080000UL
+#define PPU_INS_BASE		0x18090000UL
+#define NPPT_BASE		0x19000000UL
+#define IDM_BASE		0x19280000UL
 #define SW_BASE			0x1a000000UL
 
+#ifdef SOC_ZX279132
+/* G7615 GPIOs (buttons/LEDs active-low, phy-rst active-high) */
+#define GPIO_BTN_RESET		26	/* gpio1.10 */
+#define GPIO_BTN_WLAN		1	/* gpio0.1 */
+#define GPIO_BTN_LED		20	/* gpio1.4 (WPS button) */
+#define GPIO_LED_POWER		50	/* gpio3.2 */
+#define GPIO_LED_PON		29	/* gpio1.13 */
+#define GPIO_LED_FAULT		30	/* gpio1.14 (LOS red LED) */
+#define GPIO_LED_WAN		23	/* gpio1.7 (NET LED) */
+#define GPIO_LED_WLAN		47	/* gpio2.15 */
+#define GPIO_PHY_RST		36	/* gpio2.4 */
+#else
 /* F7610U GPIOs (all active-low) */
 #define GPIO_BTN_RESET		44
 #define GPIO_BTN_WLAN		40
@@ -38,6 +56,7 @@
 #define GPIO_LED_FAULT		21
 #define GPIO_LED_WAN		51
 #define GPIO_LED_WLAN		49
+#endif
 
 /* SPI-NAND geometry (256 MiB, 2K page, 64 pages/block = 128 KiB) */
 #define NAND_PAGE_SIZE		2048U
@@ -47,6 +66,30 @@
 #define NAND_TOTAL_BLOCKS	2048U
 
 /* Partition boundaries (128 KiB block indices) */
+#ifdef SOC_ZX279132
+#define BOOTWEB_IH_NAME		"G7615 BootWeb"
+#define BOOTWEB_IH_NAME_LEN	13U
+
+#define MTD1_UBOOT_START_BLK	0U
+#define MTD1_UBOOT_NR_BLKS	24U	/* 0x00000000..0x00300000 */
+#define MTD1_ENV_START_BLK	20U	/* 0x00280000 = mtd1 + 0x280000 */
+#define MTD1_ENV_NR_BLKS	4U	/* block 20 + bad-block spares 21..23 */
+
+#define MTD3_PTAG_START_BLK	40U	/* 0x00500000 */
+#define MTD3_PTAG_NR_BLKS	16U	/* 0x00200000 */
+
+#define MTD6_MW_START_BLK	136U	/* 0x01100000 */
+#define MTD6_MW_NR_BLKS		48U	/* 0x00600000 = 6 MiB */
+
+#define MTD8_K2_START_BLK	504U	/* 0x03f00000 */
+#define MTD8_K2_NR_BLKS		320U	/* 0x02800000 = 40 MiB */
+
+#define UBI_PART_START_BLK	504U	/* 0x03f00000 */
+#define UBI_PART_NR_BLKS	1544U	/* 0x0c100000 = 193 MiB (blocks 504..2047) */
+#else
+#define BOOTWEB_IH_NAME		"F7610U BootWeb"
+#define BOOTWEB_IH_NAME_LEN	14U
+
 #define MTD1_UBOOT_START_BLK	1U
 #define MTD1_UBOOT_NR_BLKS	7U
 #define MTD1_ENV_START_BLK	6U	/* 0x0c0000 = mtd1 + 0xa0000 */
@@ -63,6 +106,7 @@
 
 #define UBI_PART_START_BLK	436U	/* 0x03680000 */
 #define UBI_PART_NR_BLKS	1612U	/* 0x0c980000 = 201.5 MiB (blocks 436..2047) */
+#endif
 #define UBI_DEFAULT_SEQ		0x5a584257U
 
 #define BOOTWEB_VERSION		"v2.0"
@@ -77,6 +121,7 @@
 #define ZXBW_BOARD_MASK		0x30U
 #define ZXBW_BOARD_F7610U	0x10U
 #define ZXBW_BOARD_F7610M0	0x20U
+#define ZXBW_BOARD_G7615	0x30U
 
 struct zxbw_state {
 	uint32_t magic;

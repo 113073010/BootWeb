@@ -36,6 +36,14 @@ BACKUP_F7610M0 = [
     (5, "usercfg"),
     (6, "middle"),
 ]
+BACKUP_G7615 = [
+    (1, "u-boot"),
+    (2, "others"),
+    (3, "parameter-tags"),
+    (4, "wlan"),
+    (5, "usercfg"),
+    (6, "middle"),
+]
 
 
 def detect_oem_layout(mtd_txt: str) -> tuple[str, list[tuple[int, str]]]:
@@ -56,6 +64,12 @@ def detect_oem_layout(mtd_txt: str) -> tuple[str, list[tuple[int, str]]]:
             and parts.get(8) == (0x02300000, 0x20000, "kernel2")
             and parts.get(13) == (0x00020000, 0x20000, "bootrom")):
         return "F7610M0", BACKUP_F7610M0
+
+    if (parts.get(1) == (0x00300000, 0x20000, "u-boot")
+            and parts.get(6) == (0x00600000, 0x20000, "middle")
+            and parts.get(7) == (0x02800000, 0x20000, "kernel1")
+            and parts.get(8) == (0x02800000, 0x20000, "kernel2")):
+        return "G7615", BACKUP_G7615
 
     raise RuntimeError(f"Unexpected /proc/mtd layout:\n{mtd_txt}")
 
@@ -319,7 +333,7 @@ def wait_ponwrt_up(host: str, timeout_s: float = 120.0) -> float:
 def main() -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     repo_root = os.path.dirname(here)
-    ap = argparse.ArgumentParser(description="Install BootWeb (and optional PonWrt UBI) on F7610U / F4610U / F7610M0 via OEM Telnet")
+    ap = argparse.ArgumentParser(description="Install BootWeb (and optional PonWrt UBI) on F7610U / F4610U / F7610M0 / G7615 via OEM Telnet")
     ap.add_argument("--host", default="192.168.1.1")
     ap.add_argument("--port", type=int, default=23)
     ap.add_argument("--user", default="root")
@@ -331,15 +345,19 @@ def main() -> int:
     args = ap.parse_args()
 
     bootweb_uimage = os.path.join(here, "bootweb.uImage")
+    bootweb_g7615_uimage = os.path.join(here, "bootweb-g7615.uImage")
     ctl_bin = os.path.join(here, "ctl", "zx_bootweb_ctl")
     zx_recv_bin = os.path.join(repo_root, "windows-flasher", "zx_recv")
 
-    for p in (bootweb_uimage, ctl_bin, zx_recv_bin):
+    for p in (bootweb_uimage, bootweb_g7615_uimage, ctl_bin, zx_recv_bin):
         if not os.path.isfile(p):
             print(f"ERROR: missing required file: {p}", file=sys.stderr)
             return 1
 
-    bw_data = open(bootweb_uimage, "rb").read()
+    bw_data_map = {
+        "bootweb.uImage": open(bootweb_uimage, "rb").read(),
+        "bootweb-g7615.uImage": open(bootweb_g7615_uimage, "rb").read(),
+    }
     ctl_data = open(ctl_bin, "rb").read()
     recv_data = open(zx_recv_bin, "rb").read()
 
@@ -365,17 +383,19 @@ def main() -> int:
         if rc != 0:
             raise RuntimeError(f"Failed reading /proc/mtd:\n{mtd_txt}")
         model, backup_list = detect_oem_layout(mtd_txt)
-        if model == "F7610M0" and ubi_data is not None:
+        if model in ("F7610M0", "G7615") and ubi_data is not None:
             raise RuntimeError(
-                "F7610M0 OEM mtd8 starts at 0x02980000 (not 0x03680000). "
+                f"{model} OEM mtd8 is smaller than unified UBI partition. "
                 "Please install BootWeb without --ubi, then use BootWeb Web UI ('重建 UBI') to flash PonWrt."
             )
-        print(f"[OK] Verified {model} /proc/mtd layout.")
+        bw_name = "bootweb-g7615.uImage" if model == "G7615" else "bootweb.uImage"
+        bw_data = bw_data_map[bw_name]
+        print(f"[OK] Verified {model} /proc/mtd layout (image: {bw_name}).")
 
         print(f"[2/6] Injecting zx_recv ({len(recv_data)} B) & pushing BootWeb tools ...")
         inject_zx_recv(tn, recv_data)
         push_file(tn, args.host, "zx_bootweb_ctl", ctl_data, remote_dir="/tmp")
-        push_file(tn, args.host, "bootweb.uImage", bw_data, remote_dir="/tmp")
+        push_file(tn, args.host, bw_name, bw_data, remote_dir="/tmp")
         rc, out = tn.exec_cmd("chmod 755 /tmp/zx_bootweb_ctl", timeout=5.0)
         if rc != 0:
             raise RuntimeError(f"chmod zx_bootweb_ctl failed: {out}")
@@ -394,8 +414,10 @@ def main() -> int:
                 blob = pull_mtd_partition(tn, args.host, idx, dst)
                 print(f"  [OK] mtd{idx} ({name}): {len(blob)} B, CRC32={zlib.crc32(blob)&0xFFFFFFFF:08x}")
                 if idx == 1:
-                    code_part = blob[:0xA0000]
-                    if len(blob) != 0xE0000 or code_part.count(0xFF) == len(code_part):
+                    exp_sz = 0x300000 if model == "G7615" else 0xE0000
+                    code_sz = 0x280000 if model == "G7615" else 0xA0000
+                    code_part = blob[:code_sz]
+                    if len(blob) != exp_sz or code_part.count(0xFF) == len(code_part):
                         raise RuntimeError("mtd1 backup looks invalid/erased!")
         else:
             print("[3/6] Skipping critical partition backup (--skip-backup).")
@@ -413,8 +435,9 @@ def main() -> int:
         else:
             print("[4/6] Skipping mtd8 flash.")
 
-        print("[5/6] Installing BootWeb to mtd6 and configuring mtd1+0xA0000 env ...")
-        rc, out = tn.exec_cmd("/tmp/zx_bootweb_ctl install /tmp/bootweb.uImage", timeout=30.0)
+        env_off = "0x280000" if model == "G7615" else "0xA0000"
+        print(f"[5/6] Installing BootWeb to mtd6 and configuring mtd1+{env_off} env ...")
+        rc, out = tn.exec_cmd(f"/tmp/zx_bootweb_ctl install /tmp/{bw_name}", timeout=30.0)
         if rc != 0:
             raise RuntimeError(f"zx_bootweb_ctl install failed (rc={rc}):\n{out}")
         print(out.strip())
@@ -434,7 +457,7 @@ def main() -> int:
 
         tn.exec_cmd(
             "rm -f /tmp/zx_recv /tmp/zx_bootweb_ctl "
-            "/tmp/bootweb.uImage /tmp/send.out "
+            "/tmp/bootweb.uImage /tmp/bootweb-g7615.uImage /tmp/send.out "
             "/upgtempfile/ponwrt-factory-ubi.bin /upgtempfile/zx_recv",
             timeout=8.0,
         )

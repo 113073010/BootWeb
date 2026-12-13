@@ -619,29 +619,47 @@ static int probe_http_bootweb(const char *host)
 	return strstr(resp, "BootWeb") != NULL ? 1 : 0;
 }
 
-static int check_oem_mtd_table(const char *out, const char **detected_model)
+static int check_oem_mtd_table(const char *out, const char **detected_model,
+			       const char **bw_asset)
 {
-	int has_ub = strstr(out, "mtd1: 000e0000") != NULL && strstr(out, "\"u-boot\"") != NULL;
-	int is_u = has_ub &&
+	int has_ub131 = strstr(out, "mtd1: 000e0000") != NULL && strstr(out, "\"u-boot\"") != NULL;
+	int is_u = has_ub131 &&
 		   strstr(out, "mtd6: 00100000") != NULL && strstr(out, "\"middleware\"") != NULL &&
 		   strstr(out, "mtd8: 03000000") != NULL && strstr(out, "\"kernel2\"") != NULL;
-	int is_m0 = has_ub &&
+	int is_m0 = has_ub131 &&
 		    strstr(out, "mtd6: 00100000") != NULL && strstr(out, "\"middle\"") != NULL &&
 		    strstr(out, "mtd7: 02300000") != NULL && strstr(out, "\"kernel1\"") != NULL &&
 		    strstr(out, "mtd8: 02300000") != NULL && strstr(out, "\"kernel2\"") != NULL;
+	int is_g7615 = strstr(out, "mtd1: 00300000") != NULL && strstr(out, "\"u-boot\"") != NULL &&
+		       strstr(out, "mtd6: 00600000") != NULL && strstr(out, "\"middle\"") != NULL &&
+		       strstr(out, "mtd7: 02800000") != NULL && strstr(out, "\"kernel1\"") != NULL &&
+		       strstr(out, "mtd8: 02800000") != NULL && strstr(out, "\"kernel2\"") != NULL;
 
+	if (is_g7615) {
+		if (detected_model)
+			*detected_model = "G7615";
+		if (bw_asset)
+			*bw_asset = "bootweb-g7615.uImage";
+		return 0;
+	}
 	if (is_m0) {
 		if (detected_model)
 			*detected_model = "F7610 / F7610M0";
+		if (bw_asset)
+			*bw_asset = "bootweb.uImage";
 		return 0;
 	}
 	if (is_u) {
 		if (detected_model)
 			*detected_model = "F7610U / F4610U";
+		if (bw_asset)
+			*bw_asset = "bootweb.uImage";
 		return 0;
 	}
 	if (detected_model)
 		*detected_model = NULL;
+	if (bw_asset)
+		*bw_asset = NULL;
 	return -1;
 }
 
@@ -703,7 +721,7 @@ int flasher_check_status(const struct flasher_config *cfg,
 	emit_log(cb, "已登录原厂系统 Telnet，正在检查内核与分区表...");
 	if (tn_exec(&tn, "uname -a; cat /proc/mtd", 8000, out, sizeof(out), &rc, NULL, NULL) == 0) {
 		const char *model = NULL;
-		if (check_oem_mtd_table(out, &model) == 0) {
+		if (check_oem_mtd_table(out, &model, NULL) == 0) {
 			emit_log(cb, "原厂分区校验: 识别为 ZTE %s（u-boot / mtd6 / kernel1 / kernel2 正常）", model);
 		} else {
 			emit_log(cb, "原厂分区校验: 与已知适配机型分区布局不符!\n%s", out);
@@ -739,11 +757,11 @@ static int poll_bootweb_ready(const char *host, const struct flasher_callbacks *
 int flasher_install_bootweb(const struct flasher_config *cfg,
 			    const struct flasher_callbacks *cb)
 {
-	const char *embed_names[2] = {
-		"bootweb.uImage", "zx_bootweb_ctl"
-	};
+	const char *bw_name = "bootweb.uImage";
+	const char *embed_names[2];
 	struct telnet_conn tn;
 	char out[8192];
+	char cmd[256];
 	int rc = -1, i;
 
 	if (!cfg->verify_only && probe_http_bootweb(cfg->host)) {
@@ -760,13 +778,15 @@ int flasher_install_bootweb(const struct flasher_config *cfg,
 	{
 		const char *model = NULL;
 		if (tn_exec(&tn, "cat /proc/mtd", 8000, out, sizeof(out), &rc, NULL, NULL) != 0 ||
-		    check_oem_mtd_table(out, &model) != 0) {
+		    check_oem_mtd_table(out, &model, &bw_name) != 0) {
 			emit_log(cb, "安全校验拦截：设备 MTD 分区表与已适配中兴机型预期不符，已中止操作！\n%s", out);
 			tn_close(&tn);
 			return -1;
 		}
 		emit_log(cb, "设备 MTD 安全校验通过（已识别为 %s：mtd1=u-boot, mtd6, kernel1/2 完整）", model);
 	}
+	embed_names[0] = bw_name;
+	embed_names[1] = "zx_bootweb_ctl";
 
 	emit_prog(cb, 15, "正在注入高速接收器 zx_recv...");
 	if (upload_zx_recv(&tn, cb) != 0) {
@@ -786,7 +806,7 @@ int flasher_install_bootweb(const struct flasher_config *cfg,
 
 	if (cfg->verify_only) {
 		emit_log(cb, "[干跑模式] 所有文件传输与 CRC32 校验 100%% 通过，正在清理临时文件...");
-		tn_exec(&tn, "rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv",
+		tn_exec(&tn, "rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/bootweb-g7615.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv",
 			8000, out, sizeof(out), &rc, NULL, NULL);
 		tn_close(&tn);
 		emit_prog(cb, 100, "协议传输与 CRC32 校验测试通过");
@@ -795,12 +815,12 @@ int flasher_install_bootweb(const struct flasher_config *cfg,
 
 	emit_prog(cb, 65, "正在将 BootWeb 写入 mtd6 并配置 U-Boot 引导项...");
 	emit_log(cb, "正在将 BootWeb 安装到 mtd6 并配置 U-Boot 引导保护（切勿断电）...");
-	if (tn_exec(&tn,
-		    "chmod 755 /tmp/zx_bootweb_ctl && "
-		    "/tmp/zx_bootweb_ctl install /tmp/bootweb.uImage",
-		    30000, out, sizeof(out), &rc, NULL, NULL) != 0 || rc != 0) {
+	snprintf(cmd, sizeof(cmd),
+		 "chmod 755 /tmp/zx_bootweb_ctl && /tmp/zx_bootweb_ctl install /tmp/%s",
+		 bw_name);
+	if (tn_exec(&tn, cmd, 30000, out, sizeof(out), &rc, NULL, NULL) != 0 || rc != 0) {
 		emit_log(cb, "安装失败 (rc=%d):\n%s", rc, out);
-		tn_exec(&tn, "rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv",
+		tn_exec(&tn, "rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/bootweb-g7615.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv",
 			5000, out, sizeof(out), &rc, NULL, NULL);
 		tn_close(&tn);
 		return -1;
@@ -810,13 +830,13 @@ int flasher_install_bootweb(const struct flasher_config *cfg,
 	if (tn_exec(&tn, "/tmp/zx_bootweb_ctl status", 8000, out, sizeof(out), &rc, NULL, NULL) != 0 ||
 	    !strstr(out, "boot_mode: bootweb") || !strstr(out, "bootweb: installed")) {
 		emit_log(cb, "安装后状态校验异常:\n%s", out);
-		tn_exec(&tn, "rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv",
+		tn_exec(&tn, "rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/bootweb-g7615.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv",
 			5000, out, sizeof(out), &rc, NULL, NULL);
 		tn_close(&tn);
 		return -1;
 	}
 	emit_log(cb, "BootWeb 安装校验通过:\n%s", out);
-	tn_exec(&tn, "rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv",
+	tn_exec(&tn, "rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/bootweb-g7615.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv",
 		5000, out, sizeof(out), &rc, NULL, NULL);
 
 	emit_prog(cb, 75, "正在重启设备进入 BootWeb 网页恢复控制台...");

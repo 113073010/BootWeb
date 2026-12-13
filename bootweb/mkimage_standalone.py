@@ -12,14 +12,15 @@ IH_COMP_NONE = 0
 
 
 def main():
-    if len(sys.argv) != 4:
-        print(f"Usage: {sys.argv[0]} <in.bin> <out.uImage> <load_addr_hex>")
+    if len(sys.argv) not in (4, 5):
+        print(f"Usage: {sys.argv[0]} <in.bin> <out.uImage> <load_addr_hex> [image_name]")
         return 1
     in_path, out_path, addr_s = sys.argv[1], sys.argv[2], sys.argv[3]
+    img_name = sys.argv[4] if len(sys.argv) == 5 else "F7610U BootWeb"
     addr = int(addr_s, 16)
     data = open(in_path, "rb").read()
     dcrc = zlib.crc32(data) & 0xFFFFFFFF
-    name = b"F7610U BootWeb".ljust(32, b"\x00")[:32]
+    name = img_name.encode("ascii").ljust(32, b"\x00")[:32]
     hdr_wo_hcrc = struct.pack(
         ">IIIIIIIBBBB32s",
         IH_MAGIC,

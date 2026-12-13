@@ -249,7 +249,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		append_log_w(L"说明：本工具仅免拆刷入网页版 U-Boot (BootWeb)，刷完自动打开恢复页面，请在该页面自行上传 OpenWrt 固件。");
 		append_log_w(L"支持型号如下：（更多机型添加中）");
 		append_log_w(L"ZX279131 : F7610 / F7610U / F4610U / F7610M0");
-		append_log_w(L"ZX279132 :");
+		append_log_w(L"ZX279132 : G7615");
 		append_log_w(L"ZX279133 :");
 		return 0;
 

@@ -19,15 +19,21 @@
 
 #define MTD_PAGE_SIZE		2048U
 #define MTD_BLOCK_SIZE		(128U * 1024U)
-#define MTD1_SIZE		0xe0000U
-#define MTD1_ENV_OFF		0xa0000U
+#define MTD1_SIZE_131		0xe0000U
+#define MTD1_ENV_OFF_131	0xa0000U
+#define MTD1_SIZE_132		0x300000U
+#define MTD1_ENV_OFF_132	0x280000U
 #define MTD1_ENV_SIZE		0x20000U
-#define MTD6_SIZE		0x100000U
+#define MTD6_SIZE_131		0x100000U
+#define MTD6_SIZE_132		0x600000U
 #define MTD7_SIZE_CU		0x3000000U
 #define MTD7_SIZE_CT		0x2300000U
+#define MTD7_SIZE_G7615		0x2800000U
 #define MTD8_SIZE_CU		0x3000000U
 #define MTD8_SIZE_CT		0x2300000U
+#define MTD8_SIZE_G7615		0x2800000U
 #define MTD8_UNIFIED_SIZE	0x0c980000U
+#define MTD8_UNIFIED_SIZE_G7615	0x0c100000U
 
 #define ZXBW_STATE_MAGIC	0x5742585aU
 #define ZXBW_STATE_VERSION	1U
@@ -36,6 +42,16 @@
 #define ZXBW_BOARD_MASK		0x30U
 #define ZXBW_BOARD_F7610U	0x10U
 #define ZXBW_BOARD_F7610M0	0x20U
+#define ZXBW_BOARD_G7615	0x30U
+
+struct board_cfg {
+	uint8_t     board_flag;
+	uint32_t    mtd1_size;
+	uint32_t    mtd1_env_off;
+	uint32_t    mtd6_size;
+	const char *ih_name;
+	const char *bootcmd_val;
+};
 
 /* Linux mtd-abi ioctl definitions (avoid kernel-header version dependency) */
 struct mtd_erase_info_user {
@@ -129,14 +145,15 @@ static int find_mtd_info(const char *label, int *idx_out, uint32_t *size_out)
 }
 
 static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
-			     uint8_t *board_flag)
+			     struct board_cfg *cfg)
 {
 	int m1 = -1, m6 = -1, m7 = -1, m8 = -1;
 	uint32_t s1 = 0, s6 = 0, s7 = 0, s8 = 0;
 	int is_middle = 0;
 
-	if (find_mtd_info("u-boot", &m1, &s1) != 0 || s1 != MTD1_SIZE) {
-		fprintf(stderr, "Error: valid 'u-boot' partition (0x%x) not found\n", MTD1_SIZE);
+	if (find_mtd_info("u-boot", &m1, &s1) != 0 ||
+	    (s1 != MTD1_SIZE_131 && s1 != MTD1_SIZE_132)) {
+		fprintf(stderr, "Error: valid 'u-boot' partition not found (sz=0x%x)\n", s1);
 		return -1;
 	}
 
@@ -148,33 +165,63 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 		fprintf(stderr, "Error: MTD partition 'middleware' or 'middle' not found\n");
 		return -1;
 	}
-	if (s6 != MTD6_SIZE) {
-		fprintf(stderr, "Error: mtd%d size=0x%x mismatch (expected 0x%x)\n",
-			m6, s6, MTD6_SIZE);
+
+	if (find_mtd_info("kernel1", &m7, &s7) != 0) {
+		fprintf(stderr, "Error: 'kernel1' partition not found\n");
 		return -1;
 	}
-
-	if (find_mtd_info("kernel1", &m7, &s7) != 0 ||
-	    (s7 != MTD7_SIZE_CU && s7 != MTD7_SIZE_CT)) {
-		fprintf(stderr, "Error: valid 'kernel1' partition not found (sz=0x%x)\n", s7);
-		return -1;
-	}
-
-	if (find_mtd_info("kernel2", &m8, &s8) != 0 ||
-	    (s8 != MTD8_SIZE_CU && s8 != MTD8_SIZE_CT && s8 != MTD8_UNIFIED_SIZE)) {
-		fprintf(stderr, "Error: valid 'kernel2' partition not found (sz=0x%x)\n", s8);
+	if (find_mtd_info("kernel2", &m8, &s8) != 0) {
+		fprintf(stderr, "Error: 'kernel2' partition not found\n");
 		return -1;
 	}
 	(void)m7;
 
-	if (is_middle || s7 == MTD7_SIZE_CT || s8 == MTD8_SIZE_CT) {
-		if (s7 != MTD7_SIZE_CT) {
-			fprintf(stderr, "Error: F7610M0 kernel1 size=0x%x mismatch\n", s7);
+	memset(cfg, 0, sizeof(*cfg));
+	if (s1 == MTD1_SIZE_132) {
+		if (s6 != MTD6_SIZE_132 || s7 != MTD7_SIZE_G7615 ||
+		    (s8 != MTD8_SIZE_G7615 && s8 != MTD8_UNIFIED_SIZE_G7615)) {
+			fprintf(stderr,
+				"Error: ZX279132 G7615 partition size mismatch (s6=0x%x s7=0x%x s8=0x%x)\n",
+				s6, s7, s8);
 			return -1;
 		}
-		*board_flag = ZXBW_BOARD_F7610M0;
+		cfg->board_flag = ZXBW_BOARD_G7615;
+		cfg->mtd1_size = MTD1_SIZE_132;
+		cfg->mtd1_env_off = MTD1_ENV_OFF_132;
+		cfg->mtd6_size = MTD6_SIZE_132;
+		cfg->ih_name = "G7615 BootWeb";
+		cfg->bootcmd_val =
+			"mw.l 0x8c000000 0; nand read 0x8e000000 0x1100000 0x40000; "
+			"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000";
 	} else {
-		*board_flag = ZXBW_BOARD_F7610U;
+		if (s6 != MTD6_SIZE_131) {
+			fprintf(stderr, "Error: mtd%d size=0x%x mismatch (expected 0x%x)\n",
+				m6, s6, MTD6_SIZE_131);
+			return -1;
+		}
+		if ((s7 != MTD7_SIZE_CU && s7 != MTD7_SIZE_CT) ||
+		    (s8 != MTD8_SIZE_CU && s8 != MTD8_SIZE_CT && s8 != MTD8_UNIFIED_SIZE)) {
+			fprintf(stderr,
+				"Error: ZX279131 kernel partition size mismatch (s7=0x%x s8=0x%x)\n",
+				s7, s8);
+			return -1;
+		}
+		if (is_middle || s7 == MTD7_SIZE_CT || s8 == MTD8_SIZE_CT) {
+			if (s7 != MTD7_SIZE_CT) {
+				fprintf(stderr, "Error: F7610M0 kernel1 size=0x%x mismatch\n", s7);
+				return -1;
+			}
+			cfg->board_flag = ZXBW_BOARD_F7610M0;
+		} else {
+			cfg->board_flag = ZXBW_BOARD_F7610U;
+		}
+		cfg->mtd1_size = MTD1_SIZE_131;
+		cfg->mtd1_env_off = MTD1_ENV_OFF_131;
+		cfg->mtd6_size = MTD6_SIZE_131;
+		cfg->ih_name = "F7610U BootWeb";
+		cfg->bootcmd_val =
+			"mw.l 0x8c000000 0; nand read 0x8e000000 0x580000 0x40000; "
+			"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000";
 	}
 
 	*mtd1_idx = m1;
@@ -232,10 +279,10 @@ static int erase_block(int fd, uint32_t off)
 	return ioctl(fd, MEMERASE, &ei);
 }
 
-static int find_mtd6_state_offset(int fd, uint32_t *off_out)
+static int find_mtd6_state_offset(int fd, uint32_t mtd6_size, uint32_t *off_out)
 {
-	for (int off = (int)(MTD6_SIZE - MTD_BLOCK_SIZE);
-	     off >= (int)(MTD6_SIZE / 2U); off -= (int)MTD_BLOCK_SIZE) {
+	for (int off = (int)(mtd6_size - MTD_BLOCK_SIZE);
+	     off >= (int)(mtd6_size / 2U); off -= (int)MTD_BLOCK_SIZE) {
 		if (!is_bad_block(fd, (uint32_t)off)) {
 			*off_out = (uint32_t)off;
 			return 0;
@@ -244,7 +291,7 @@ static int find_mtd6_state_offset(int fd, uint32_t *off_out)
 	return -1;
 }
 
-static int load_state(int mtd6_idx, struct zxbw_state *st)
+static int load_state(int mtd6_idx, uint32_t mtd6_size, struct zxbw_state *st)
 {
 	char dev[32];
 	uint8_t pg[MTD_PAGE_SIZE];
@@ -260,7 +307,7 @@ static int load_state(int mtd6_idx, struct zxbw_state *st)
 	fd = open(dev, O_RDONLY);
 	if (fd < 0)
 		return -1;
-	if (find_mtd6_state_offset(fd, &off) != 0 ||
+	if (find_mtd6_state_offset(fd, mtd6_size, &off) != 0 ||
 	    read_exact(fd, (off_t)off, pg, sizeof(pg)) != 0) {
 		close(fd);
 		return -1;
@@ -276,7 +323,7 @@ static int load_state(int mtd6_idx, struct zxbw_state *st)
 	return 0;
 }
 
-static int save_state(int mtd6_idx, const struct zxbw_state *st_in)
+static int save_state(int mtd6_idx, uint32_t mtd6_size, const struct zxbw_state *st_in)
 {
 	char dev[32];
 	uint8_t pg[MTD_PAGE_SIZE], verify[MTD_PAGE_SIZE];
@@ -296,7 +343,7 @@ static int save_state(int mtd6_idx, const struct zxbw_state *st_in)
 		perror("open mtd6 rw");
 		return -1;
 	}
-	if (find_mtd6_state_offset(fd, &off) != 0 ||
+	if (find_mtd6_state_offset(fd, mtd6_size, &off) != 0 ||
 	    erase_block(fd, off) != 0 ||
 	    write_exact(fd, (off_t)off, pg, sizeof(pg)) != 0 ||
 	    read_exact(fd, (off_t)off, verify, sizeof(verify)) != 0 ||
@@ -321,41 +368,81 @@ static int parse_mac_str(const char *s, uint8_t mac[6])
 	return ((mac[0] & 1U) == 0) ? 0 : -1;
 }
 
+static void parse_tagh_buf(const uint8_t *buf, size_t n,
+			   uint8_t mac[6], uint8_t *mac_ok, char sn[32])
+{
+	if (n < 28 || memcmp(buf, "TAGH", 4) != 0)
+		return;
+	size_t pos = 20;
+	while (pos + 6 <= n) {
+		uint16_t tag = (uint16_t)(buf[pos] | (buf[pos + 1] << 8));
+		uint16_t alen = (uint16_t)(buf[pos + 4] | (buf[pos + 5] << 8));
+		if (tag == 0xffffU || alen == 0U || pos + 6 + alen > n)
+			break;
+		if (tag == 0x0100 && alen == 6 && (buf[pos + 6] & 1U) == 0U) {
+			memcpy(mac, buf + pos + 6, 6);
+			*mac_ok = 1;
+		} else if (tag == 0x0300 && alen > 0 && alen < 32) {
+			memcpy(sn, buf + pos + 6, alen);
+			sn[alen] = '\0';
+		}
+		size_t step = ((6 + alen + 3) / 4) * 4;
+		if (!step)
+			break;
+		pos += step;
+	}
+}
+
 static void detect_identity_from_system(uint8_t mac[6], uint8_t *mac_ok, char sn[32])
 {
 	*mac_ok = 0;
 	sn[0] = '\0';
 
-	/* 1. Try /tagparam/paramtag or /sys/class/net/lan1/address */
+	/* 1. Try /tagparam/paramtag */
 	FILE *fp = fopen("/tagparam/paramtag", "rb");
 	if (fp) {
 		uint8_t buf[2048];
 		size_t n = fread(buf, 1, sizeof(buf), fp);
 		fclose(fp);
-		if (n >= 28 && memcmp(buf, "TAGH", 4) == 0) {
-			size_t pos = 20;
-			while (pos + 6 <= n) {
-				uint16_t tag = (uint16_t)(buf[pos] | (buf[pos + 1] << 8));
-				uint16_t alen = (uint16_t)(buf[pos + 4] | (buf[pos + 5] << 8));
-				if (pos + 6 + alen > n)
+		parse_tagh_buf(buf, n, mac, mac_ok, sn);
+	}
+
+	/* 2. Fallback: raw parameter_tags / parameter tags / parameter-tags MTD */
+	if (!*mac_ok || !sn[0]) {
+		static const char *const ptag_names[3] = {
+			"parameter tags", "parameter_tags", "parameter-tags"
+		};
+		int mp = -1;
+		uint32_t sp = 0;
+		for (int i = 0; i < 3; i++) {
+			if (find_mtd_info(ptag_names[i], &mp, &sp) == 0 && sp >= MTD_BLOCK_SIZE)
+				break;
+			mp = -1;
+		}
+		if (mp >= 0) {
+			char devp[32];
+			int fdp;
+			snprintf(devp, sizeof(devp), "/dev/mtd%d", mp);
+			fdp = open(devp, O_RDONLY);
+			if (fdp >= 0) {
+				uint8_t buf[2048];
+				for (uint32_t off = 0; off < sp; off += MTD_BLOCK_SIZE) {
+					if (is_bad_block(fdp, off))
+						continue;
+					if (read_exact(fdp, (off_t)off, buf, sizeof(buf)) == 0)
+						parse_tagh_buf(buf, sizeof(buf), mac, mac_ok, sn);
 					break;
-				if (tag == 0x0100 && alen == 6) {
-					memcpy(mac, buf + pos + 6, 6);
-					*mac_ok = 1;
-				} else if (tag == 0x0300 && alen > 0 && alen < 32) {
-					memcpy(sn, buf + pos + 6, alen);
-					sn[alen] = '\0';
 				}
-				size_t step = ((6 + alen + 3) / 4) * 4;
-				if (!step)
-					break;
-				pos += step;
+				close(fdp);
 			}
 		}
 	}
 
+	/* 3. Last fallback: netdev MAC */
 	if (!*mac_ok) {
 		fp = fopen("/sys/class/net/lan1/address", "r");
+		if (!fp)
+			fp = fopen("/sys/class/net/lan2/address", "r");
 		if (!fp)
 			fp = fopen("/sys/class/net/eth0/address", "r");
 		if (fp) {
@@ -368,7 +455,7 @@ static void detect_identity_from_system(uint8_t mac[6], uint8_t *mac_ok, char sn
 }
 #endif
 
-static int check_bootweb_installed(int mtd6_idx)
+static int check_bootweb_installed(int mtd6_idx, const struct board_cfg *cfg)
 {
 	char dev[32];
 	uint8_t hdr[64];
@@ -377,11 +464,12 @@ static int check_bootweb_installed(int mtd6_idx)
 	fd = open(dev, O_RDONLY);
 	if (fd < 0)
 		return 0;
-	for (uint32_t off = 0; off < MTD6_SIZE / 2U; off += MTD_BLOCK_SIZE) {
+	for (uint32_t off = 0; off < cfg->mtd6_size / 2U; off += MTD_BLOCK_SIZE) {
 		if (is_bad_block(fd, off))
 			continue;
 		if (read_exact(fd, (off_t)off, hdr, sizeof(hdr)) == 0 &&
-		    be32_r(hdr) == 0x27051956U && be32_r(hdr + 16) == 0x8f000000U)
+		    be32_r(hdr) == 0x27051956U && be32_r(hdr + 16) == 0x8f000000U &&
+		    strncmp((const char *)(hdr + 32), cfg->ih_name, strlen(cfg->ih_name)) == 0)
 			ok = 1;
 		break;
 	}
@@ -396,18 +484,18 @@ static const char *mode_str(uint32_t m)
 	return "owrt";
 }
 
-static int cmd_status(int mtd6_idx)
+static int cmd_status(int mtd6_idx, const struct board_cfg *cfg)
 {
 	struct zxbw_state st;
-	int st_ok = (load_state(mtd6_idx, &st) == 0);
-	int bw_ok = check_bootweb_installed(mtd6_idx);
+	int st_ok = (load_state(mtd6_idx, cfg->mtd6_size, &st) == 0);
+	int bw_ok = check_bootweb_installed(mtd6_idx, cfg);
 
 	printf("boot_mode: %s\n", st_ok ? mode_str(st.mode) : "owrt (default)");
 	printf("bootweb: %s (mtd%d)\n", bw_ok ? "installed" : "not_installed", mtd6_idx);
 	return 0;
 }
 
-static int cmd_mode(int mtd6_idx, const char *target, uint8_t board_flag)
+static int cmd_mode(int mtd6_idx, const char *target, const struct board_cfg *cfg)
 {
 	struct zxbw_state st;
 	uint32_t new_mode;
@@ -421,7 +509,7 @@ static int cmd_mode(int mtd6_idx, const char *target, uint8_t board_flag)
 		return 1;
 	}
 
-	load_state(mtd6_idx, &st);
+	load_state(mtd6_idx, cfg->mtd6_size, &st);
 #ifndef PONWRT_FIRMWARE
 	if (!st.mac_valid || !st.sn[0]) {
 		uint8_t mac[6];
@@ -436,10 +524,10 @@ static int cmd_mode(int mtd6_idx, const char *target, uint8_t board_flag)
 			snprintf(st.sn, sizeof(st.sn), "%s", sn);
 	}
 #endif
-	if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U && board_flag != 0U)
-		st.reserved0 |= (board_flag & ZXBW_BOARD_MASK);
+	if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U && cfg->board_flag != 0U)
+		st.reserved0 |= (cfg->board_flag & ZXBW_BOARD_MASK);
 	st.mode = new_mode;
-	if (save_state(mtd6_idx, &st) != 0)
+	if (save_state(mtd6_idx, cfg->mtd6_size, &st) != 0)
 		return 1;
 	printf("Next boot target set to '%s'.\n", target);
 	return 0;
@@ -451,7 +539,7 @@ struct kv_pair {
 	char val[512];
 };
 
-static int update_env_block(uint8_t *env_blk)
+static int update_env_block(uint8_t *env_blk, const struct board_cfg *cfg)
 {
 	uint32_t stored_crc = le32_r(env_blk);
 	uint32_t calc_crc = crc32_ieee(env_blk + 4, MTD1_ENV_SIZE - 4);
@@ -483,10 +571,6 @@ static int update_env_block(uint8_t *env_blk)
 		p += slen + 1;
 	}
 
-	static const char *const bootcmd_val =
-		"mw.l 0x8c000000 0; nand read 0x8e000000 0x580000 0x40000; "
-		"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000";
-
 	struct kv_pair updates[] = {
 		{ "bootdelay", "1" },
 		{ "ethact", "none" },
@@ -495,7 +579,7 @@ static int update_env_block(uint8_t *env_blk)
 		{ "bootcmd", "" },
 		{ ".flags", "bootcmd:sr" },
 	};
-	snprintf(updates[4].val, sizeof(updates[4].val), "%s", bootcmd_val);
+	snprintf(updates[4].val, sizeof(updates[4].val), "%s", cfg->bootcmd_val);
 
 	for (size_t u = 0; u < sizeof(updates) / sizeof(updates[0]); u++) {
 		int found = 0;
@@ -553,12 +637,13 @@ static int update_env_block(uint8_t *env_blk)
 }
 #endif
 
-static int write_bootweb_image(int mtd6_idx, const char *img_path)
+static int write_bootweb_image(int mtd6_idx, const struct board_cfg *cfg,
+			       const char *img_path)
 {
 	struct stat st_file;
 	if (stat(img_path, &st_file) != 0 || st_file.st_size < 128 ||
-	    st_file.st_size > 0x80000) {
-		fprintf(stderr, "Error: invalid bootweb.uImage '%s'\n", img_path);
+	    st_file.st_size > 0x40000) {
+		fprintf(stderr, "Error: invalid bootweb uImage '%s'\n", img_path);
 		return 1;
 	}
 
@@ -583,8 +668,20 @@ static int write_bootweb_image(int mtd6_idx, const char *img_path)
 	}
 	fclose(fp);
 
-	if (be32_r(img_buf) != 0x27051956U || be32_r(img_buf + 16) != 0x8f000000U) {
-		fprintf(stderr, "Error: '%s' is not a valid BootWeb uImage\n", img_path);
+	uint8_t hdr_copy[64];
+	memcpy(hdr_copy, img_buf, 64);
+	uint32_t hcrc_stored = be32_r(hdr_copy + 4);
+	memset(hdr_copy + 4, 0, 4);
+	uint32_t ih_size = be32_r(img_buf + 12);
+	if (be32_r(img_buf) != 0x27051956U ||
+	    crc32_ieee(hdr_copy, 64) != hcrc_stored ||
+	    ih_size + 64U != (size_t)st_file.st_size ||
+	    be32_r(img_buf + 16) != 0x8f000000U ||
+	    be32_r(img_buf + 20) != 0x8f000000U ||
+	    crc32_ieee(img_buf + 64, ih_size) != be32_r(img_buf + 24) ||
+	    strncmp((const char *)(img_buf + 32), cfg->ih_name, strlen(cfg->ih_name)) != 0) {
+		fprintf(stderr, "Error: '%s' is not a valid '%s' uImage\n",
+			img_path, cfg->ih_name);
 		free(img_buf);
 		free(verify_buf);
 		return 1;
@@ -602,7 +699,7 @@ static int write_bootweb_image(int mtd6_idx, const char *img_path)
 
 	size_t left = padded_len, img_off = 0;
 	uint32_t cur_blk_off = 0;
-	while (left > 0 && cur_blk_off < MTD6_SIZE / 2U) {
+	while (left > 0 && cur_blk_off < cfg->mtd6_size / 2U) {
 		if (is_bad_block(fd6, cur_blk_off)) {
 			cur_blk_off += MTD_BLOCK_SIZE;
 			continue;
@@ -630,19 +727,20 @@ static int write_bootweb_image(int mtd6_idx, const char *img_path)
 		fprintf(stderr, "Error: insufficient good blocks in %s\n", dev6);
 		return 1;
 	}
-	printf("[OK] Wrote bootweb.uImage (%zu bytes) to %s and verified.\n",
-	       (size_t)st_file.st_size, dev6);
+	printf("[OK] Wrote %s (%zu bytes) to %s and verified.\n",
+	       cfg->ih_name, (size_t)st_file.st_size, dev6);
 	return 0;
 }
 
-static int cmd_update_bootweb(int mtd6_idx, const char *img_path, uint8_t board_flag)
+static int cmd_update_bootweb(int mtd6_idx, const char *img_path,
+			      const struct board_cfg *cfg)
 {
 	struct zxbw_state st;
 
-	if (write_bootweb_image(mtd6_idx, img_path) != 0)
+	if (write_bootweb_image(mtd6_idx, cfg, img_path) != 0)
 		return 1;
 
-	if (load_state(mtd6_idx, &st) != 0) {
+	if (load_state(mtd6_idx, cfg->mtd6_size, &st) != 0) {
 #ifndef PONWRT_FIRMWARE
 		uint8_t mac[6];
 		uint8_t mac_ok = 0;
@@ -655,10 +753,10 @@ static int cmd_update_bootweb(int mtd6_idx, const char *img_path, uint8_t board_
 		if (sn[0])
 			snprintf(st.sn, sizeof(st.sn), "%s", sn);
 #endif
-		if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U && board_flag != 0U)
-			st.reserved0 |= (board_flag & ZXBW_BOARD_MASK);
+		if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U && cfg->board_flag != 0U)
+			st.reserved0 |= (cfg->board_flag & ZXBW_BOARD_MASK);
 		st.mode = ZXBW_MODE_OWRT;
-		if (save_state(mtd6_idx, &st) != 0)
+		if (save_state(mtd6_idx, cfg->mtd6_size, &st) != 0)
 			return 1;
 		printf("[OK] Initialized ZXBW state in /dev/mtd%d (mode=owrt).\n", mtd6_idx);
 	} else {
@@ -790,20 +888,21 @@ static void unmount_mtd6_if_mounted(int mtd6_idx)
 	}
 }
 
-static int cmd_install(int mtd1_idx, int mtd6_idx, const char *img_path, uint8_t board_flag)
+static int cmd_install(int mtd1_idx, int mtd6_idx, const char *img_path,
+		       const struct board_cfg *cfg)
 {
 	if (verify_oem_kernel1_intact() != 0)
 		return 1;
 
 	unmount_mtd6_if_mounted(mtd6_idx);
 
-	/* 1. Snapshot mtd1 and verify pre-0xA0000 RSA-signed U-Boot code */
+	/* 1. Snapshot mtd1 and verify RSA-signed U-Boot code before env_off */
 	char dev1[32], dev6[32];
 	snprintf(dev1, sizeof(dev1), "/dev/mtd%d", mtd1_idx);
 	snprintf(dev6, sizeof(dev6), "/dev/mtd%d", mtd6_idx);
 
-	uint8_t *mtd1_buf = malloc(MTD1_SIZE);
-	uint8_t *mtd1_post = malloc(MTD1_SIZE);
+	uint8_t *mtd1_buf = malloc(cfg->mtd1_size);
+	uint8_t *mtd1_post = malloc(cfg->mtd1_size);
 	if (!mtd1_buf || !mtd1_post) {
 		free(mtd1_buf);
 		free(mtd1_post);
@@ -817,24 +916,25 @@ static int cmd_install(int mtd1_idx, int mtd6_idx, const char *img_path, uint8_t
 		free(mtd1_post);
 		return 1;
 	}
-	if (read_exact(fd1, 0, mtd1_buf, MTD1_SIZE) != 0) {
+	if (read_exact(fd1, 0, mtd1_buf, cfg->mtd1_size) != 0) {
 		fprintf(stderr, "Error: failed reading %s\n", dev1);
 		close(fd1);
 		free(mtd1_buf);
 		free(mtd1_post);
 		return 1;
 	}
-	if (is_bad_block(fd1, MTD1_ENV_OFF)) {
-		fprintf(stderr, "Error: %s env block @ 0x%x is marked bad!\n", dev1, MTD1_ENV_OFF);
+	if (is_bad_block(fd1, cfg->mtd1_env_off)) {
+		fprintf(stderr, "Error: %s env block @ 0x%x is marked bad!\n",
+			dev1, cfg->mtd1_env_off);
 		close(fd1);
 		free(mtd1_buf);
 		free(mtd1_post);
 		return 1;
 	}
-	uint32_t pre_code_crc = crc32_ieee(mtd1_buf, MTD1_ENV_OFF);
+	uint32_t pre_code_crc = crc32_ieee(mtd1_buf, cfg->mtd1_env_off);
 
-	/* 2. Write bootweb.uImage to mtd6 starting blocks (skipping bad blocks) */
-	if (write_bootweb_image(mtd6_idx, img_path) != 0) {
+	/* 2. Write bootweb uImage to mtd6 starting blocks (skipping bad blocks) */
+	if (write_bootweb_image(mtd6_idx, cfg, img_path) != 0) {
 		close(fd1);
 		free(mtd1_buf);
 		free(mtd1_post);
@@ -843,7 +943,7 @@ static int cmd_install(int mtd1_idx, int mtd6_idx, const char *img_path, uint8_t
 
 	/* 3. Initialize ZXBW state in mtd6 tail block */
 	struct zxbw_state st;
-	load_state(mtd6_idx, &st);
+	load_state(mtd6_idx, cfg->mtd6_size, &st);
 	if (!st.mac_valid || !st.sn[0]) {
 		uint8_t mac[6];
 		uint8_t mac_ok = 0;
@@ -856,10 +956,10 @@ static int cmd_install(int mtd1_idx, int mtd6_idx, const char *img_path, uint8_t
 		if (!st.sn[0] && sn[0])
 			snprintf(st.sn, sizeof(st.sn), "%s", sn);
 	}
-	if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U && board_flag != 0U)
-		st.reserved0 |= (board_flag & ZXBW_BOARD_MASK);
+	if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U && cfg->board_flag != 0U)
+		st.reserved0 |= (cfg->board_flag & ZXBW_BOARD_MASK);
 	st.mode = ZXBW_MODE_BOOTWEB;
-	if (save_state(mtd6_idx, &st) != 0) {
+	if (save_state(mtd6_idx, cfg->mtd6_size, &st) != 0) {
 		close(fd1);
 		free(mtd1_buf);
 		free(mtd1_post);
@@ -867,18 +967,18 @@ static int cmd_install(int mtd1_idx, int mtd6_idx, const char *img_path, uint8_t
 	}
 	printf("[OK] Initialized ZXBW state in %s (mode=bootweb).\n", dev6);
 
-	/* 4. Update ONLY mtd1+0xA0000..0xC0000 and verify pre-0xA0000 is untouched */
+	/* 4. Update ONLY env block and verify code area before env_off is untouched */
 	uint8_t new_env[MTD1_ENV_SIZE];
-	memcpy(new_env, mtd1_buf + MTD1_ENV_OFF, MTD1_ENV_SIZE);
-	if (update_env_block(new_env) != 0) {
+	memcpy(new_env, mtd1_buf + cfg->mtd1_env_off, MTD1_ENV_SIZE);
+	if (update_env_block(new_env, cfg) != 0) {
 		close(fd1);
 		free(mtd1_buf);
 		free(mtd1_post);
 		return 1;
 	}
-	if (erase_block(fd1, MTD1_ENV_OFF) != 0 ||
-	    write_exact(fd1, (off_t)MTD1_ENV_OFF, new_env, MTD1_ENV_SIZE) != 0 ||
-	    read_exact(fd1, 0, mtd1_post, MTD1_SIZE) != 0) {
+	if (erase_block(fd1, cfg->mtd1_env_off) != 0 ||
+	    write_exact(fd1, (off_t)cfg->mtd1_env_off, new_env, MTD1_ENV_SIZE) != 0 ||
+	    read_exact(fd1, 0, mtd1_post, cfg->mtd1_size) != 0) {
 		fprintf(stderr, "Error: failed updating env block in %s!\n", dev1);
 		close(fd1);
 		free(mtd1_buf);
@@ -887,7 +987,7 @@ static int cmd_install(int mtd1_idx, int mtd6_idx, const char *img_path, uint8_t
 	}
 	close(fd1);
 
-	uint32_t post_code_crc = crc32_ieee(mtd1_post, MTD1_ENV_OFF);
+	uint32_t post_code_crc = crc32_ieee(mtd1_post, cfg->mtd1_env_off);
 	free(mtd1_buf);
 	free(mtd1_post);
 	if (pre_code_crc != post_code_crc) {
@@ -896,7 +996,7 @@ static int cmd_install(int mtd1_idx, int mtd6_idx, const char *img_path, uint8_t
 		return 1;
 	}
 	printf("[OK] Updated U-Boot env (%s+0x%x) with .flags=bootcmd:sr; code CRC=0x%08x intact.\n",
-	       dev1, MTD1_ENV_OFF, post_code_crc);
+	       dev1, cfg->mtd1_env_off, post_code_crc);
 
 	/* 5. Remove legacy dual-system / oem-kboot artifacts if present */
 	struct stat st_apps;
@@ -998,26 +1098,25 @@ int main(int argc, char **argv)
 #endif
 
 	int mtd1_idx = -1, mtd6_idx = -1, mtd8_idx = -1;
-	uint8_t board_flag = 0;
+	struct board_cfg cfg;
 
-	if (detect_device_mtd(&mtd1_idx, &mtd6_idx, &mtd8_idx, &board_flag) != 0)
+	if (detect_device_mtd(&mtd1_idx, &mtd6_idx, &mtd8_idx, &cfg) != 0)
 		return 1;
-	(void)mtd1_idx;
 	(void)mtd8_idx;
 
 	if (argc < 2 || strcmp(argv[1], "status") == 0)
-		return cmd_status(mtd6_idx);
+		return cmd_status(mtd6_idx, &cfg);
 
 	if (strcmp(argv[1], "mode") == 0) {
 		if (argc < 3) {
 			fprintf(stderr, "Usage: %s mode <owrt|bootweb>\n", argv[0]);
 			return 1;
 		}
-		return cmd_mode(mtd6_idx, argv[2], board_flag);
+		return cmd_mode(mtd6_idx, argv[2], &cfg);
 	}
 
 	if (strcmp(argv[1], "owrt") == 0 || strcmp(argv[1], "bootweb") == 0)
-		return cmd_mode(mtd6_idx, argv[1], board_flag);
+		return cmd_mode(mtd6_idx, argv[1], &cfg);
 
 #ifndef PONWRT_FIRMWARE
 	if (strcmp(argv[1], "install") == 0) {
@@ -1025,7 +1124,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "Usage: %s install <bootweb.uImage>\n", argv[0]);
 			return 1;
 		}
-		return cmd_install(mtd1_idx, mtd6_idx, argv[2], board_flag);
+		return cmd_install(mtd1_idx, mtd6_idx, argv[2], &cfg);
 	}
 #endif
 
@@ -1034,7 +1133,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "Usage: %s update-bootweb <bootweb.uImage>\n", argv[0]);
 			return 1;
 		}
-		return cmd_update_bootweb(mtd6_idx, argv[2], board_flag);
+		return cmd_update_bootweb(mtd6_idx, argv[2], &cfg);
 	}
 
 #ifdef PONWRT_FIRMWARE
