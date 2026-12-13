@@ -13,6 +13,7 @@
 
 #define UPLOAD_BUF_ADDR		0x90000000UL
 #define UPLOAD_MAX_SIZE		(96UL * 1024 * 1024)
+#define RESTORE_MAX_SIZE	(100UL * 1024 * 1024)
 #define SYNTH_UBI_ADDR		0x96000000UL
 #define SYNTH_UBI_MAX_SIZE	(108UL * 1024 * 1024)
 
@@ -81,6 +82,9 @@
 #define MTD6_MW_START_BLK	136U	/* 0x01100000 */
 #define MTD6_MW_NR_BLKS		48U	/* 0x00600000 = 6 MiB */
 
+#define KERNEL1_START_BLK	184U	/* 0x01700000 */
+#define FIRST_RESTORABLE_MTD_IDX 7U	/* kernel2..plugin_data in g_mtd_table_g7615 */
+
 #define MTD8_K2_START_BLK	504U	/* 0x03f00000 */
 #define MTD8_K2_NR_BLKS		320U	/* 0x02800000 = 40 MiB */
 
@@ -101,6 +105,9 @@
 #define MTD6_MW_START_BLK	44U	/* 0x580000 */
 #define MTD6_MW_NR_BLKS		8U	/* 0x100000 = 1 MiB */
 
+#define KERNEL1_START_BLK	52U	/* 0x00680000 */
+#define FIRST_RESTORABLE_MTD_IDX 8U	/* kernel2..end in g_mtd_table_f7610u/f7610m0 */
+
 #define MTD8_K2_START_BLK	436U	/* 0x3680000 */
 #define MTD8_K2_NR_BLKS		384U	/* 0x3000000 = 48 MiB */
 
@@ -116,6 +123,7 @@
 #define ZXBW_STATE_MAGIC	0x5742585aU /* "ZXBW" LE */
 #define ZXBW_STATE_VERSION	1U
 #define ZXBW_MODE_OWRT		0U
+#define ZXBW_MODE_OEM_ONCE	1U
 #define ZXBW_MODE_BOOTWEB	2U
 #define ZXBW_FLAG_UBI_REBUILT	0x01U
 #define ZXBW_BOARD_MASK		0x30U
@@ -243,6 +251,7 @@ int nand_read_page(uint32_t block, uint32_t page, uint8_t *buf);
 int nand_erase_block(uint32_t block);
 int nand_write_page(uint32_t block, uint32_t page, const uint8_t *buf);
 int nand_read_mtd_range(uint32_t mtd_idx, uint32_t offset, uint8_t *out, uint32_t len);
+void nand_set_restore_unlock(int allow);
 const struct mtd_info_entry *get_mtd_table(uint32_t *count);
 int hw_is_f7610m0(void);
 const char *hw_get_model_name(void);
@@ -260,6 +269,11 @@ int mtd8_check_ubi(uint32_t *bad_cnt, uint32_t *kernel_bytes, uint32_t *avg_ec);
 int mtd8_load_fit_to_ram(uintptr_t dst_addr, uint32_t *out_size);
 int mtd8_flash_image(const uint8_t *img, size_t img_len, char *msg_buf, size_t msg_sz);
 int bootweb_self_update(const uint8_t *img, size_t img_len, char *msg_buf, size_t msg_sz);
+int mtd_restore_partition(uint32_t mtd_idx, const uint8_t *img, size_t img_len,
+			  char *msg_buf, size_t msg_sz);
+int oem_k1_is_valid(void);
+int bootweb_boot_oem_once(char *msg_buf, size_t msg_sz);
+int bootweb_restore_oem_boot(char *msg_buf, size_t msg_sz);
 
 /* Ethernet & HTTP recovery server (eth_httpd.c) */
 void bootweb_server_run(const uint8_t mac[6], const char *sn);

@@ -107,7 +107,7 @@ python3 bootweb/install_from_telnet.py --host 192.168.1.1
 3. 点击文件选择框选取 OpenWrt 固件（支持 `*-squashfs-sysupgrade.bin` 或 `*-squashfs-factory-ubi.bin`），再点击 **「上传并刷入固件」**。
 4. 等待进度条走完并提示写入校验完成后，点击 **「立即重启设备」**，等待约 **55~65 秒**即可进入新系统。
 
-> **注意**：点击「重建 UBI」合并释放大空间后，原厂后端应用分区数据将被清空，设备变为纯粹的 **OpenWrt 大空间单系统**（不再支持切回原厂系统）；但底层引导与 BootWeb 仍独立保护，如后续想彻底恢复原厂系统，可通过第一步备份好的 `mtd0`~`mtd6` 及原厂分区备份写回恢复。
+> **注意**：点击「重建 UBI」合并释放大空间后，`kernel2` 及之后的原厂后端应用分区将被格式化为单一 OpenWrt UBI 区（原厂主系统 `kernel1` 与底层引导仍只读保留）；如后续想回到原厂系统，可在恢复台下方 **「分区还原与原厂系统」** 展开上传还原 `kernel2` ~ 末尾原厂分区备份后切回或卸载恢复原厂引导（详见下文第五步）。
 
 ---
 
@@ -137,6 +137,21 @@ python3 bootweb/install_from_telnet.py --host 192.168.1.1
   # ZX279132 (G7615)
   zx_bootweb_ctl update-bootweb /tmp/bootweb-g7615.uImage
   ```
+
+---
+
+### 第五步：分区备份还原与原厂系统启动 / 卸载
+
+`bootrom`、`u-boot`、配置校准分区及原厂主系统 `kernel1`（`ZX279131` 为 `mtd0 ~ mtd7`；`G7615` 为 `mtd0 ~ mtd6`）始终保持只读保护且未被改动，回原厂无需还原这些分区。
+
+1. **未刷入 OpenWrt 时自动引导原厂系统**：
+   - 若用户尚未点击「重建 UBI」或未刷入 OpenWrt（或已还原 `kernel2 ~ 末尾`），后续断电或正常重启设备时 BootWeb 会自动检测到原厂 `kernel1` 有效并直接引导进入原厂系统（通电时按住 WiFi / WPS / LED 键仍可随时回到 BootWeb 恢复台）。
+2. **还原 `kernel2` ~ 末尾原厂分区（可展开/叠合批量上传）**：
+   - 若此前执行过「重建 UBI」，请在 **「分区还原与原厂系统」** 区域点击展开 **`▶ 展开原厂分区还原列表`**。
+   - 按行逐个选齐被「重建 UBI」覆盖的分区原厂备份文件（F7610 / F7610M0 为 `mtd8~mtd11`；F7610U / F4610U 为 `mtd8~mtd12`；G7615 网页恢复台对应为 `mtd7~mtd10`）后，点击底部唯一的 **「上传并还原」** 按钮（未选齐时按钮保持禁用），BootWeb 将按顺序直接擦写覆盖原有 UBI 头并逐页校验写回原厂格式（无需预先手动还原 UBI 格式）。
+3. **引导进入原厂或彻底卸载 BootWeb**：
+   - **「引导进入原厂系统（保留 BootWeb）」**：写入单次原厂启动标记并立即重启进入原厂 `kernel1`，同时保留 BootWeb 与按键进入能力。
+   - **「卸载 BootWeb 并恢复原厂引导」**：校验原厂 `kernel1` 头完好后，自动恢复原厂 U-Boot 环境变量（移除 `.flags` 锁）并清空 BootWeb 所在分区（`middleware` / `middle`），重启后彻底卸载 BootWeb 并回到原厂系统。
 
 ---
 
@@ -179,9 +194,9 @@ make dist
 | --- | --- | --- | --- |
 | `bootrom` | `0x00000000 .. 0x00020000` | 128 KiB | **严格只读**，硬件擦写函数拒绝访问（F7610U / F4610U 为 `mtd0`，F7610 / F7610M0 原厂为 `mtd13`） |
 | `u-boot` 代码段 (`mtd1`) | `0x00020000 .. 0x000C0000` | 640 KiB | **严格只读**，保留原厂安全引导主体 |
-| `u-boot` 环境变量 (`mtd1+0xA0000`) | `0x000C0000 .. 0x00100000` | 256 KiB | 仅配置 `bootcmd` 与 `.flags=bootcmd:sr` 护栏 |
+| `u-boot` 环境变量 (`mtd1+0xA0000`) | `0x000C0000 .. 0x00100000` | 256 KiB | 配置 BootWeb 引导、`bootcmd_orig` 与 `.flags=bootcmd:sr` 护栏；支持一键恢复原厂 `bootcmd` |
 | `others` / `parameter-tags`(`parameter_tags`) / `wlan` / `usercfg` | `0x00100000 .. 0x00580000` | 4.5 MiB | **严格只读**，仅支持网页备份下载（含 Wi-Fi 校准与 MAC/SN） |
-| `middleware` / `middle` (`mtd6`) | `0x00580000 .. 0x00680000` | 1 MiB | 前 512 KiB 存 `bootweb.uImage`，后 512 KiB 存 `zxbw_state` 启动状态 |
+| `middleware` / `middle` (`mtd6`) | `0x00580000 .. 0x00680000` | 1 MiB | 前 512 KiB 存 `bootweb.uImage`，后 512 KiB 存 `zxbw_state` 启动状态；卸载回原厂时自动清空 |
 | `kernel1` (`mtd7`) | F7610U / F4610U: `0x00680000 .. 0x03680000`<br>F7610 / F7610M0: `0x00680000 .. 0x02980000` | 48 MiB / 35 MiB | **严格只读**，支持网页备份下载，保留不触碰 |
 | 统一 OpenWrt UBI 区 | `0x03680000 .. 0x10000000` | 201.5 MiB | F7610U / F4610U（13 分区 `mtd0~mtd12`）与 F7610 / F7610M0（12 分区 `mtd0~mtd11`：`kernel2`/`osgi1`/`osgi2`/`plugin_data`）均支持重建 UBI 前逐个下载备份；点击「重建 UBI」后整段管理为单一连续 UBI（自动跳过硬件坏块） |
 
@@ -190,9 +205,9 @@ make dist
 | 区域 / 分区 | 偏移范围 | 大小 | BootWeb 权限与用途 |
 | --- | --- | --- | --- |
 | `u-boot` 代码与补丁段 (`mtd1`) | `0x00000000 .. 0x00280000` | 2.5 MiB | **严格只读**，保留原厂安全引导主体与内核补丁模块 |
-| `u-boot` 环境变量 (`mtd1+0x280000`) | `0x00280000 .. 0x00300000` | 512 KiB | 含坏块备块；仅配置 `bootcmd` 与 `.flags=bootcmd:sr` 护栏 |
+| `u-boot` 环境变量 (`mtd1+0x280000`) | `0x00280000 .. 0x00300000` | 512 KiB | 含坏块备块；配置 BootWeb 引导、`bootcmd_orig` 与 `.flags=bootcmd:sr` 护栏；支持一键恢复原厂 `bootcmd` |
 | `others` / `parameter_tags` / `wlan` / `usercfg` (`mtd2~mtd5`) | `0x00300000 .. 0x01100000` | 14 MiB | **严格只读**，仅支持网页备份下载（含 Wi-Fi 校准与 MAC/SN） |
-| `middle` (`mtd6`) | `0x01100000 .. 0x01700000` | 6 MiB | 存放 `bootweb-g7615.uImage` 与 `zxbw_state` 启动状态 |
+| `middle` (`mtd6`) | `0x01100000 .. 0x01700000` | 6 MiB | 存放 `bootweb-g7615.uImage` 与 `zxbw_state` 启动状态；卸载回原厂时自动清空 |
 | `kernel1` (`mtd7`) | `0x01700000 .. 0x03F00000` | 40 MiB | **严格只读**，保留原厂主系统不触碰，支持网页备份下载 |
 | 统一 OpenWrt UBI 区 (`mtd8~mtd11`) | `0x03F00000 .. 0x10000000` | 193 MiB | 重建 UBI 前支持逐个下载 `kernel2`/`osgi1`/`osgi2`/`plugin_data` 备份；点击「重建 UBI」后整段管理为单一连续 UBI（自动跳过硬件坏块） |
 

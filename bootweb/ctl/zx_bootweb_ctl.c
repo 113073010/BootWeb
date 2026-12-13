@@ -38,6 +38,7 @@
 #define ZXBW_STATE_MAGIC	0x5742585aU
 #define ZXBW_STATE_VERSION	1U
 #define ZXBW_MODE_OWRT		0U
+#define ZXBW_MODE_OEM_ONCE	1U
 #define ZXBW_MODE_BOOTWEB	2U
 #define ZXBW_BOARD_MASK		0x30U
 #define ZXBW_BOARD_F7610U	0x10U
@@ -51,6 +52,7 @@ struct board_cfg {
 	uint32_t    mtd6_size;
 	const char *ih_name;
 	const char *bootcmd_val;
+	const char *oem_bootcmd_fallback;
 };
 
 /* Linux mtd-abi ioctl definitions (avoid kernel-header version dependency) */
@@ -192,7 +194,11 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 		cfg->ih_name = "G7615 BootWeb";
 		cfg->bootcmd_val =
 			"mw.l 0x8c000000 0; nand read 0x8e000000 0x1100000 0x40000; "
-			"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000";
+			"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000; run bootcmd_orig";
+		cfg->oem_bootcmd_fallback =
+			"setenv bootargs console=$(console) swiotlb=128 root=/dev/mtdblock12 ro "
+			"rootfstype=jffs2 pcie_pme=nomsi vid=55 mem=$(memsize) patch=9ef80000;"
+			"bootm 0x88000240#conf@132SG;";
 	} else {
 		if (s6 != MTD6_SIZE_131) {
 			fprintf(stderr, "Error: mtd%d size=0x%x mismatch (expected 0x%x)\n",
@@ -221,7 +227,16 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 		cfg->ih_name = "F7610U BootWeb";
 		cfg->bootcmd_val =
 			"mw.l 0x8c000000 0; nand read 0x8e000000 0x580000 0x40000; "
-			"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000";
+			"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000; run bootcmd_orig";
+		if (cfg->board_flag == ZXBW_BOARD_F7610M0) {
+			cfg->oem_bootcmd_fallback =
+				"setenv bootargs console=$(console) swiotlb=128 root=/dev/mtdblock12 ro "
+				"rootfstype=jffs2 mem=$(memsize);bootm 0x88000000";
+		} else {
+			cfg->oem_bootcmd_fallback =
+				"setenv bootargs console=ttyAMA0,115200n8 earlyprintk=pl011,0x10d0d000 "
+				"swiotlb=128 rdinit=/sbin/init mem=$(memsize);bootm 0x88000000";
+		}
 	}
 
 	*mtd1_idx = m1;
@@ -481,6 +496,8 @@ static const char *mode_str(uint32_t m)
 {
 	if (m == ZXBW_MODE_BOOTWEB)
 		return "bootweb";
+	if (m == ZXBW_MODE_OEM_ONCE)
+		return "oem";
 	return "owrt";
 }
 
@@ -502,10 +519,12 @@ static int cmd_mode(int mtd6_idx, const char *target, const struct board_cfg *cf
 
 	if (strcmp(target, "owrt") == 0)
 		new_mode = ZXBW_MODE_OWRT;
+	else if (strcmp(target, "oem") == 0)
+		new_mode = ZXBW_MODE_OEM_ONCE;
 	else if (strcmp(target, "bootweb") == 0)
 		new_mode = ZXBW_MODE_BOOTWEB;
 	else {
-		fprintf(stderr, "Invalid mode '%s' (expect owrt|bootweb)\n", target);
+		fprintf(stderr, "Invalid mode '%s' (expect owrt|bootweb|oem)\n", target);
 		return 1;
 	}
 
@@ -569,6 +588,23 @@ static int update_env_block(uint8_t *env_blk, const struct board_cfg *cfg)
 			}
 		}
 		p += slen + 1;
+	}
+
+	int has_orig = 0;
+	const char *cur_bootcmd = NULL;
+	for (int i = 0; i < nkv; i++) {
+		if (strcmp(kvs[i].key, "bootcmd_orig") == 0 && kvs[i].val[0] != '\0')
+			has_orig = 1;
+		else if (strcmp(kvs[i].key, "bootcmd") == 0)
+			cur_bootcmd = kvs[i].val;
+	}
+	if (!has_orig && nkv < 96) {
+		snprintf(kvs[nkv].key, sizeof(kvs[nkv].key), "bootcmd_orig");
+		if (cur_bootcmd && cur_bootcmd[0] && !strstr(cur_bootcmd, "0x8e000000"))
+			snprintf(kvs[nkv].val, sizeof(kvs[nkv].val), "%s", cur_bootcmd);
+		else
+			snprintf(kvs[nkv].val, sizeof(kvs[nkv].val), "%s", cfg->oem_bootcmd_fallback);
+		nkv++;
 	}
 
 	struct kv_pair updates[] = {
@@ -1109,13 +1145,14 @@ int main(int argc, char **argv)
 
 	if (strcmp(argv[1], "mode") == 0) {
 		if (argc < 3) {
-			fprintf(stderr, "Usage: %s mode <owrt|bootweb>\n", argv[0]);
+			fprintf(stderr, "Usage: %s mode <owrt|bootweb|oem>\n", argv[0]);
 			return 1;
 		}
 		return cmd_mode(mtd6_idx, argv[2], &cfg);
 	}
 
-	if (strcmp(argv[1], "owrt") == 0 || strcmp(argv[1], "bootweb") == 0)
+	if (strcmp(argv[1], "owrt") == 0 || strcmp(argv[1], "bootweb") == 0 ||
+	    strcmp(argv[1], "oem") == 0)
 		return cmd_mode(mtd6_idx, argv[1], &cfg);
 
 #ifndef PONWRT_FIRMWARE
@@ -1138,11 +1175,11 @@ int main(int argc, char **argv)
 
 #ifdef PONWRT_FIRMWARE
 	fprintf(stderr,
-		"Usage: %s {status|mode <owrt|bootweb>|owrt|bootweb|update-bootweb <bootweb.uImage>}\n",
+		"Usage: %s {status|mode <owrt|bootweb|oem>|owrt|bootweb|oem|update-bootweb <bootweb.uImage>}\n",
 		argv[0]);
 #else
 	fprintf(stderr,
-		"Usage: %s {status|mode <owrt|bootweb>|install <bootweb.uImage>|update-bootweb <bootweb.uImage>}\n",
+		"Usage: %s {status|mode <owrt|bootweb|oem>|install <bootweb.uImage>|update-bootweb <bootweb.uImage>}\n",
 		argv[0]);
 #endif
 	return 1;

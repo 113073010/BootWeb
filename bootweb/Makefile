@@ -1,5 +1,5 @@
 ifeq ($(shell command -v aarch64-linux-gnu-gcc 2>/dev/null),)
-OPENWRT_STAGING ?= /home/wen/WorkBuddy/openwrt/staging_dir
+OPENWRT_STAGING ?= $(firstword $(wildcard /home/wen/WorkBuddy/openwrt/staging_dir /home/wen/WorkBuddy/openwrt1/openwrt/staging_dir))
 export STAGING_DIR ?= $(OPENWRT_STAGING)
 CROSS_COMPILE ?= $(dir $(firstword $(wildcard $(OPENWRT_STAGING)/toolchain-*/bin/aarch64-openwrt-linux-musl-gcc)))aarch64-openwrt-linux-musl-
 else
