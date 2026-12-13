@@ -126,10 +126,11 @@
 #define ZXBW_MODE_OEM_ONCE	1U
 #define ZXBW_MODE_BOOTWEB	2U
 #define ZXBW_FLAG_UBI_REBUILT	0x01U
-#define ZXBW_BOARD_MASK		0x30U
+#define ZXBW_BOARD_MASK		0x70U
 #define ZXBW_BOARD_F7610U	0x10U
 #define ZXBW_BOARD_F7610M0	0x20U
 #define ZXBW_BOARD_G7615	0x30U
+#define ZXBW_BOARD_HX5_FM1PRO	0x40U
 
 struct zxbw_state {
 	uint32_t magic;
@@ -254,6 +255,7 @@ int nand_read_mtd_range(uint32_t mtd_idx, uint32_t offset, uint8_t *out, uint32_
 void nand_set_restore_unlock(int allow);
 const struct mtd_info_entry *get_mtd_table(uint32_t *count);
 int hw_is_f7610m0(void);
+int hw_is_hx5_fm1pro(void);
 const char *hw_get_model_name(void);
 
 /* UBI & Flash manager (ubi_flash.c) */

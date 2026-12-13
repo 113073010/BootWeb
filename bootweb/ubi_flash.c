@@ -136,22 +136,29 @@ static int read_ptag_identity(uint8_t mac[6], int *mac_ok, char sn[32])
 		if (bw_memcmp(pg, "TAGH", 4) != 0)
 			continue;
 		pos = 20U;
-		while (pos + 6U <= NAND_PAGE_SIZE) {
-			uint16_t tag = le16_r(pg + pos);
-			uint16_t alen = le16_r(pg + pos + 4U);
-			uint32_t step = (6U + alen + 3U) & ~3U;
-			if (tag == 0xffffU || alen == 0U || pos + 6U + alen > NAND_PAGE_SIZE)
-				break;
-			if (tag == 0x0100U && alen == 6U && (pg[pos + 6U] & 1U) == 0U) {
-				bw_memcpy(mac, pg + pos + 6U, 6U);
-				*mac_ok = 1;
-			} else if (tag == 0x0300U && alen > 0U && alen < 32U) {
-				bw_memcpy(sn, pg + pos + 6U, alen);
-				sn[alen] = '\0';
+		{
+			int got_200 = 0;
+			while (pos + 6U <= NAND_PAGE_SIZE) {
+				uint16_t tag = le16_r(pg + pos);
+				uint16_t alen = le16_r(pg + pos + 4U);
+				uint32_t step = (6U + alen + 3U) & ~3U;
+				if (tag == 0xffffU || alen == 0U || pos + 6U + alen > NAND_PAGE_SIZE)
+					break;
+				if (tag == 0x0100U && alen == 6U && (pg[pos + 6U] & 1U) == 0U) {
+					bw_memcpy(mac, pg + pos + 6U, 6U);
+					*mac_ok = 1;
+				} else if (tag == 0x0200U && alen > 0U && alen < 32U) {
+					bw_memcpy(sn, pg + pos + 6U, alen);
+					sn[alen] = '\0';
+					got_200 = 1;
+				} else if (!got_200 && tag == 0x0300U && alen > 0U && alen < 32U) {
+					bw_memcpy(sn, pg + pos + 6U, alen);
+					sn[alen] = '\0';
+				}
+				if (!step)
+					break;
+				pos += step;
 			}
-			if (!step)
-				break;
-			pos += step;
 		}
 		return (*mac_ok || sn[0]) ? 0 : -1;
 	}
@@ -229,7 +236,7 @@ void zxbw_get_identity(uint8_t mac[6], char sn[32])
 			bw_strlcpy(sn, ptag_sn, 32);
 		} else {
 #ifdef SOC_ZX279132
-			bw_strlcpy(sn, "ZTE-G7615", 32);
+			bw_strlcpy(sn, hw_is_hx5_fm1pro() ? "ZTE-HX5-FM1Pro" : "ZTE-G7615", 32);
 #else
 			bw_strlcpy(sn, hw_is_f7610m0() ? "ZTE-F7610M0" : "ZTE-F7610U", 32);
 #endif
@@ -911,8 +918,13 @@ int mtd8_load_fit_to_ram(uintptr_t dst_addr, uint32_t *out_size)
 		}
 	}
 
-	if (patch_fit_fdt_large_ubi(dst, total_sz))
+	if (patch_fit_fdt_large_ubi(dst, total_sz)) {
+#ifdef SOC_ZX279132
+		bprintf("[BootWeb] Patched legacy kernel FIT FDT for unified 193 MiB UBI\n");
+#else
 		bprintf("[BootWeb] Patched legacy kernel FIT FDT for unified 201.5 MiB UBI\n");
+#endif
+	}
 
 	dcache_clean_range(dst, (total_sz + 4095U) & ~4095U);
 	if (out_size)
@@ -1486,6 +1498,11 @@ static const char BOOTWEB_BOOTCMD_KV[] =
 
 static const char *get_oem_bootcmd_fallback(void)
 {
+	if (hw_is_hx5_fm1pro()) {
+		return "setenv bootargs console=$(console) swiotlb=128 root=/dev/mtdblock12 ro "
+		       "rootfstype=jffs2 pcie_pme=nomsi  vid=155 mem=$(memsize) patch=9ef80000;"
+		       "bootm 0x88000240#conf@132SG;";
+	}
 	return "setenv bootargs console=$(console) swiotlb=128 root=/dev/mtdblock12 ro "
 	       "rootfstype=jffs2 pcie_pme=nomsi vid=55 mem=$(memsize) patch=9ef80000;"
 	       "bootm 0x88000240#conf@132SG;";

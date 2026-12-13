@@ -296,6 +296,13 @@ void gpio_init(void)
 	size_t i;
 
 #ifdef SOC_ZX279132
+	/* Ensure PinMux1 GPIO/RGMII/MDIO pads match G7615/HX5-FM1Pro hardware before touching GPIOs */
+	static const uint32_t pinmux1_init[6] = {
+		0x1e00c8e7U, 0x096d8258U, 0x0007fbffU,
+		0x5569b6dbU, 0x000007a5U, 0x000000fbU,
+	};
+	for (i = 0; i < 6U; i++)
+		mmio_w32(PINMUX1_BASE + (i * 4U), pinmux1_init[i]);
 	/* Ensure external/internal PHYs are out of reset */
 	gpio_set_output(GPIO_PHY_RST, 1);
 #else
@@ -687,6 +694,8 @@ int nand_init(uint8_t id_out[4])
 			id_out[0], id_out[1]);
 
 	/* Unlock all blocks & ensure internal ECC (and Winbond BUF=1) is enabled */
+	if (id_out[0] == 0x01U && spinand_set_feature(0xa0, 0x02) != 0)
+		return -1;
 	if (spinand_set_feature(0xa0, 0x00) != 0)
 		return -1;
 	if (spinand_get_feature(0xb0, &cfg) != 0)
@@ -731,9 +740,13 @@ int nand_read_page(uint32_t block, uint32_t page, uint8_t *buf)
 	page_idx = block * NAND_PAGES_PER_BLK + page;
 	if (spinand_load_page_to_cache(page_idx, &st) != 0)
 		return -1;
-	/* Micron 8-bit ECC (0x2c): bits[6:4] == 2 is uncorrectable; HYF2GQ4 uses bits[5:4] == 2 */
+	/* Micron 8-bit ECC (0x2c): bits[6:4] == 2 is uncorrectable; SkyHigh (0x01): bits[5:4] == 3 is uncorrectable */
 	if (g_nand_mfr == 0x2cU) {
 		if ((st & 0x70U) == 0x20U)
+			bprintf("[NAND] warn: uncorrectable ECC blk=%u pg=%u st=0x%02x\n",
+				block, page, st);
+	} else if (g_nand_mfr == 0x01U) {
+		if ((st & 0x30U) == 0x30U)
 			bprintf("[NAND] warn: uncorrectable ECC blk=%u pg=%u st=0x%02x\n",
 				block, page, st);
 	} else if ((st & 0x30U) == 0x20U) {
@@ -809,14 +822,92 @@ static const struct mtd_info_entry g_mtd_table_g7615[11] = {
 	{ "plugin_data",    0xcb00000U, 0x3500000U },
 };
 
+static int buf_contains_str(const void *hay, size_t hay_len, const char *needle)
+{
+	const uint8_t *h = (const uint8_t *)hay;
+	size_t nlen = bw_strlen(needle);
+	size_t i;
+
+	if (nlen == 0U || hay_len < nlen)
+		return 0;
+	for (i = 0; i <= hay_len - nlen; i++) {
+		if (bw_memcmp(h + i, needle, nlen) == 0)
+			return 1;
+	}
+	return 0;
+}
+
 int hw_is_f7610m0(void)
 {
 	return 0;
 }
 
+int hw_is_hx5_fm1pro(void)
+{
+	static int s_is_hx5 = -1;
+	static uint8_t pg[NAND_PAGE_SIZE];
+	struct zxbw_state st;
+	uint32_t blk, p;
+
+	if (s_is_hx5 >= 0)
+		return s_is_hx5;
+
+	/* 1. Detect OEM kernel1 product string in ZTE firmware header at 0x01700000+0x180 */
+	for (blk = KERNEL1_START_BLK; blk < KERNEL1_START_BLK + 8U; blk++) {
+		if (nand_block_is_bad(blk))
+			continue;
+		if (nand_read_page(blk, 0, pg) == 0 &&
+		    le32_r(pg + 0) == 0x99999999U &&
+		    le32_r(pg + 4) == 0x44444444U &&
+		    le32_r(pg + 8) == 0x55555555U &&
+		    le32_r(pg + 12) == 0xaaaaaaaaU) {
+			if (buf_contains_str(pg + 0x180U, 0x40U, "HX5")) {
+				s_is_hx5 = 1;
+				return s_is_hx5;
+			}
+			if (buf_contains_str(pg + 0x180U, 0x40U, "G761")) {
+				s_is_hx5 = 0;
+				return s_is_hx5;
+			}
+		}
+		break;
+	}
+
+	/* 2. Check persisted board flag in zxbw_state */
+	if (zxbw_load_state(&st) == 0) {
+		uint8_t bf = st.reserved0 & ZXBW_BOARD_MASK;
+		if (bf == ZXBW_BOARD_HX5_FM1PRO) {
+			s_is_hx5 = 1;
+			return s_is_hx5;
+		}
+		if (bf == ZXBW_BOARD_G7615) {
+			s_is_hx5 = 0;
+			return s_is_hx5;
+		}
+	}
+
+	/* 3. Fallback: scan U-Boot env for vid=155 */
+	for (blk = MTD1_ENV_START_BLK; blk < MTD1_ENV_START_BLK + MTD1_ENV_NR_BLKS; blk++) {
+		if (nand_block_is_bad(blk))
+			continue;
+		for (p = 0; p < 4U; p++) {
+			if (nand_read_page(blk, p, pg) != 0)
+				break;
+			if (buf_contains_str(pg, NAND_PAGE_SIZE, "vid=155")) {
+				s_is_hx5 = 1;
+				return s_is_hx5;
+			}
+		}
+		break;
+	}
+
+	s_is_hx5 = 0;
+	return s_is_hx5;
+}
+
 const char *hw_get_model_name(void)
 {
-	return "ZXHN G7615 (256MB)";
+	return hw_is_hx5_fm1pro() ? "HX5-FM1Pro (256MB)" : "ZXHN G7615 (256MB)";
 }
 
 const struct mtd_info_entry *get_mtd_table(uint32_t *count)
@@ -897,6 +988,11 @@ int hw_is_f7610m0(void)
 		s_is_m0 = 0;
 	}
 	return s_is_m0;
+}
+
+int hw_is_hx5_fm1pro(void)
+{
+	return 0;
 }
 
 const char *hw_get_model_name(void)

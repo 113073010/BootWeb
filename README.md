@@ -1,6 +1,6 @@
 # ZTE-BootWeb — 中兴光猫网页版 U-Boot 恢复台
 
-**ZTE-BootWeb** 是专为中兴光猫 **`ZX279131`（ZTE F7610 / F7610U / F4610U / F7610M0）** 与 **`ZX279132`（ZTE G7615，注：暂不支持 `ZX279133` G7615V2）** 编写的**免拆机、裸机运行**极简引导器与 Web 恢复控制台（类 Breed / 网页不死 U-Boot 体验），以及配套的 Windows / Linux 自动识别免拆安装工具（256 MiB SPI-NAND）。
+**ZTE-BootWeb** 是专为中兴光猫 **`ZX279131`（ZTE F7610 / F7610U / F4610U / F7610M0）** 与 **`ZX279132`（ZTE G7615 / HX5-FM1Pro，注：暂不支持 `ZX279133` G7615V2）** 编写的**免拆机、裸机运行**极简引导器与 Web 恢复控制台（类 Breed / 网页不死 U-Boot 体验），以及配套的 Windows / Linux 自动识别免拆安装工具（256 MiB SPI-NAND）。
 
 > 相关固件源码仓库：https://github.com/czghzh/openwrt
 
@@ -129,12 +129,12 @@ python3 bootweb/install_from_telnet.py --host 192.168.1.1
 
 ### 第四步：升级 BootWeb 自身
 
-- **网页端升级（推荐）**：进入 `http://192.168.1.1/`，在 **「更新 BootWeb」** 区域选择新版镜像（`ZX279131` 机型为 `bootweb.uImage`，`G7615` 机型为 `bootweb-g7615.uImage`，体积均在 `4 KiB ~ 256 KiB` 之间），点击 **「上传并更新 BootWeb」**，提示校验写入成功后点击「立即重启设备」即可进入新版恢复台。
+- **网页端升级（推荐）**：进入 `http://192.168.1.1/`，在 **「更新 BootWeb」** 区域选择新版镜像（`ZX279131` 机型为 `bootweb.uImage`，`ZX279132` `G7615 / HX5-FM1Pro` 机型为 `bootweb-g7615.uImage`，体积均在 `4 KiB ~ 256 KiB` 之间），点击 **「上传并更新 BootWeb」**，提示校验写入成功后点击「立即重启设备」即可进入新版恢复台。
 - **OpenWrt 命令行升级**：
   ```sh
   # ZX279131 (F7610 / F7610U / F4610U / F7610M0)
   zx_bootweb_ctl update-bootweb /tmp/bootweb.uImage
-  # ZX279132 (G7615)
+  # ZX279132 (G7615 / HX5-FM1Pro)
   zx_bootweb_ctl update-bootweb /tmp/bootweb-g7615.uImage
   ```
 
@@ -174,7 +174,7 @@ make dist
 
 构建完成后将在 `dist/` 目录下生成以下文件：
 - `dist/bootweb.uImage` —— `ZX279131`（F7610 / F7610U / F4610U / F7610M0）BootWeb 裸机镜像（可用于网页自升级或命令行更新）
-- `dist/bootweb-g7615.uImage` —— `ZX279132`（G7615）专用 BootWeb 裸机镜像
+- `dist/bootweb-g7615.uImage` —— `ZX279132`（G7615 / HX5-FM1Pro）专用 BootWeb 裸机镜像
 - `dist/ZTE-BootWeb-Windows刷机工具.zip` —— Windows 一键刷机工具完整发布包（已内嵌双镜像并自动识别机型）
 - `dist/zx_bootweb_ctl` —— 设备端管理工具（静态链接，同时兼容原厂内核与 OpenWrt）
 - `dist/zx_bootweb_ctl_ponwrt` —— OpenWrt 系统精简版管理工具
@@ -200,7 +200,7 @@ make dist
 | `kernel1` (`mtd7`) | F7610U / F4610U: `0x00680000 .. 0x03680000`<br>F7610 / F7610M0: `0x00680000 .. 0x02980000` | 48 MiB / 35 MiB | **严格只读**，支持网页备份下载，保留不触碰 |
 | 统一 OpenWrt UBI 区 | `0x03680000 .. 0x10000000` | 201.5 MiB | F7610U / F4610U（13 分区 `mtd0~mtd12`）与 F7610 / F7610M0（12 分区 `mtd0~mtd11`：`kernel2`/`osgi1`/`osgi2`/`plugin_data`）均支持重建 UBI 前逐个下载备份；点击「重建 UBI」后整段管理为单一连续 UBI（自动跳过硬件坏块） |
 
-### 2. `ZX279132`（G7615，256 MiB SPI-NAND）
+### 2. `ZX279132`（G7615 / HX5-FM1Pro，256 MiB SPI-NAND）
 
 | 区域 / 分区 | 偏移范围 | 大小 | BootWeb 权限与用途 |
 | --- | --- | --- | --- |

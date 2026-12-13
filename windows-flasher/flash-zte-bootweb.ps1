@@ -345,7 +345,7 @@ $isU = ($mtd.Output -match 'mtd1: 000e0000.*"u-boot"') -and ($mtd.Output -match 
 $isM0 = ($mtd.Output -match 'mtd1: 000e0000.*"u-boot"') -and ($mtd.Output -match 'mtd6: 00100000.*"middle"') -and ($mtd.Output -match 'mtd7: 02300000.*"kernel1"') -and ($mtd.Output -match 'mtd8: 02300000.*"kernel2"')
 $isG7615 = ($mtd.Output -match 'mtd1: 00300000.*"u-boot"') -and ($mtd.Output -match 'mtd6: 00600000.*"middle"') -and ($mtd.Output -match 'mtd7: 02800000.*"kernel1"') -and ($mtd.Output -match 'mtd8: 02800000.*"kernel2"')
 if (-not ($isU -or $isM0 -or $isG7615)) {
-    $tn.Close(); throw "安全校验失败：/proc/mtd 与 F7610 / F7610U / F4610U / F7610M0 / G7615 预期不符！`n$($mtd.Output)"
+    $tn.Close(); throw "安全校验失败：/proc/mtd 与 F7610 / F7610U / F4610U / F7610M0 / G7615 / HX5-FM1Pro 预期不符！`n$($mtd.Output)"
 }
 $bwName = if ($isG7615) { "bootweb-g7615.uImage" } else { "bootweb.uImage" }
 Write-Host "[1/3] 注入高速接收器 zx_recv..."

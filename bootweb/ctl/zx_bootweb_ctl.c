@@ -40,10 +40,11 @@
 #define ZXBW_MODE_OWRT		0U
 #define ZXBW_MODE_OEM_ONCE	1U
 #define ZXBW_MODE_BOOTWEB	2U
-#define ZXBW_BOARD_MASK		0x30U
+#define ZXBW_BOARD_MASK		0x70U
 #define ZXBW_BOARD_F7610U	0x10U
 #define ZXBW_BOARD_F7610M0	0x20U
 #define ZXBW_BOARD_G7615	0x30U
+#define ZXBW_BOARD_HX5_FM1PRO	0x40U
 
 struct board_cfg {
 	uint8_t     board_flag;
@@ -106,6 +107,60 @@ static uint32_t be32_r(const uint8_t *p)
 {
 	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
 	       ((uint32_t)p[2] << 8) | p[3];
+}
+
+static int file_contains_str(const char *path, const char *needle)
+{
+	FILE *fp = fopen(path, "rb");
+	char buf[1024];
+	size_t n;
+	int hit = 0;
+
+	if (!fp)
+		return 0;
+	n = fread(buf, 1, sizeof(buf) - 1, fp);
+	fclose(fp);
+	buf[n] = '\0';
+	for (size_t i = 0; i < n; i++) {
+		if (buf[i] == '\0')
+			buf[i] = ' ';
+	}
+	if (strstr(buf, needle) != NULL)
+		hit = 1;
+	return hit;
+}
+
+static int detect_is_hx5_fm1pro(int m7_idx)
+{
+	if (file_contains_str("/tmp/sysinfo/board_name", "hx5") ||
+	    file_contains_str("/proc/device-tree/compatible", "hx5") ||
+	    file_contains_str("/proc/device-tree/model", "HX5") ||
+	    file_contains_str("/proc/cmdline", "vid=155") ||
+	    file_contains_str("/proc/sys/kernel/hostname", "HX5"))
+		return 1;
+
+	if (m7_idx >= 0) {
+		char dev[32];
+		int fd;
+		snprintf(dev, sizeof(dev), "/dev/mtd%d", m7_idx);
+		fd = open(dev, O_RDONLY);
+		if (fd >= 0) {
+			uint8_t buf[512];
+			int rc = 0;
+			ssize_t r = read(fd, buf, sizeof(buf));
+			close(fd);
+			if (r >= 0x1c0 &&
+			    buf[0] == 0x99U && buf[1] == 0x99U &&
+			    buf[4] == 0x44U && buf[5] == 0x44U) {
+				buf[0x1bf] = '\0';
+				if (strstr((const char *)(buf + 0x180), "HX5") != NULL)
+					rc = 1;
+			}
+			if (rc)
+				return 1;
+		}
+	}
+	return 0;
 }
 
 static int find_mtd_info(const char *label, int *idx_out, uint32_t *size_out)
@@ -180,14 +235,16 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 
 	memset(cfg, 0, sizeof(*cfg));
 	if (s1 == MTD1_SIZE_132) {
+		int is_hx5;
 		if (s6 != MTD6_SIZE_132 || s7 != MTD7_SIZE_G7615 ||
 		    (s8 != MTD8_SIZE_G7615 && s8 != MTD8_UNIFIED_SIZE_G7615)) {
 			fprintf(stderr,
-				"Error: ZX279132 G7615 partition size mismatch (s6=0x%x s7=0x%x s8=0x%x)\n",
+				"Error: ZX279132 G7615/HX5-FM1Pro partition size mismatch (s6=0x%x s7=0x%x s8=0x%x)\n",
 				s6, s7, s8);
 			return -1;
 		}
-		cfg->board_flag = ZXBW_BOARD_G7615;
+		is_hx5 = detect_is_hx5_fm1pro(m7);
+		cfg->board_flag = is_hx5 ? ZXBW_BOARD_HX5_FM1PRO : ZXBW_BOARD_G7615;
 		cfg->mtd1_size = MTD1_SIZE_132;
 		cfg->mtd1_env_off = MTD1_ENV_OFF_132;
 		cfg->mtd6_size = MTD6_SIZE_132;
@@ -195,7 +252,10 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 		cfg->bootcmd_val =
 			"mw.l 0x8c000000 0; nand read 0x8e000000 0x1100000 0x40000; "
 			"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000; run bootcmd_orig";
-		cfg->oem_bootcmd_fallback =
+		cfg->oem_bootcmd_fallback = is_hx5 ?
+			"setenv bootargs console=$(console) swiotlb=128 root=/dev/mtdblock12 ro "
+			"rootfstype=jffs2 pcie_pme=nomsi  vid=155 mem=$(memsize) patch=9ef80000;"
+			"bootm 0x88000240#conf@132SG;" :
 			"setenv bootargs console=$(console) swiotlb=128 root=/dev/mtdblock12 ro "
 			"rootfstype=jffs2 pcie_pme=nomsi vid=55 mem=$(memsize) patch=9ef80000;"
 			"bootm 0x88000240#conf@132SG;";
@@ -389,6 +449,7 @@ static void parse_tagh_buf(const uint8_t *buf, size_t n,
 	if (n < 28 || memcmp(buf, "TAGH", 4) != 0)
 		return;
 	size_t pos = 20;
+	int got_200 = 0;
 	while (pos + 6 <= n) {
 		uint16_t tag = (uint16_t)(buf[pos] | (buf[pos + 1] << 8));
 		uint16_t alen = (uint16_t)(buf[pos + 4] | (buf[pos + 5] << 8));
@@ -397,7 +458,11 @@ static void parse_tagh_buf(const uint8_t *buf, size_t n,
 		if (tag == 0x0100 && alen == 6 && (buf[pos + 6] & 1U) == 0U) {
 			memcpy(mac, buf + pos + 6, 6);
 			*mac_ok = 1;
-		} else if (tag == 0x0300 && alen > 0 && alen < 32) {
+		} else if (tag == 0x0200 && alen > 0 && alen < 32) {
+			memcpy(sn, buf + pos + 6, alen);
+			sn[alen] = '\0';
+			got_200 = 1;
+		} else if (!got_200 && tag == 0x0300 && alen > 0 && alen < 32) {
 			memcpy(sn, buf + pos + 6, alen);
 			sn[alen] = '\0';
 		}
