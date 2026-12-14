@@ -1,6 +1,6 @@
-# ZTE-BootWeb — 中兴光猫网页版 U-Boot 恢复台
+# ZTE-BootWeb — 网页版 U-Boot 恢复台
 
-**ZTE-BootWeb** 是专为中兴光猫 **`ZX279131`（ZTE F7610 / F7610U / F4610U / F7610M0）** 与 **`ZX279132`（ZTE G7615 / HX5-FM1Pro，注：暂不支持 `ZX279133` G7615V2）** 编写的**免拆机、裸机运行**极简引导器与 Web 恢复控制台（类 Breed / 网页不死 U-Boot 体验），以及配套的 Windows / Linux 自动识别免拆安装工具（256 MiB SPI-NAND）。
+**ZTE-BootWeb** 是专为 **`ZX279131`（ZTE F7610 / F7610U / F4610U / F7610M0）** 与 **`ZX279132`（ZTE G7615 / HX5-FM1Pro，注：暂不支持 `ZX279133` G7615V2）** 编写的**免拆机、裸机运行**极简引导器与 Web 恢复控制台（类 Breed / 网页不死 U-Boot 体验），以及配套的 Windows / Linux 自动识别免拆安装工具（256 MiB SPI-NAND）。
 
 > 相关固件源码仓库：https://github.com/czghzh/openwrt
 
@@ -58,7 +58,7 @@ ZTE-BootWeb/
 │       ├── zx_bootweb_ctl.c    # 设备端管理与安装工具（支持 OEM 与 OpenWrt）
 │       └── zte-boot            # OpenWrt 系统内快捷命令封装脚本
 └── windows-flasher/            # Windows / Linux 免拆高速推送安装器源码
-    ├── zx_recv.c               # 注入至光猫内存的零依赖 AArch64 TCP 文件接收器
+    ├── zx_recv.c               # 注入至设备内存的零依赖 AArch64 TCP 文件接收器
     ├── flasher_core.c / .h     # 核心安装流程（出站 TCP 推包，规避 Windows 防火墙入站拦截）
     ├── win_main.c              # Windows 原生 Win32 GUI 客户端源码
     ├── linux_cli.c             # Linux 命令行安装客户端源码
@@ -75,8 +75,8 @@ ZTE-BootWeb/
 ### 第一步：免拆刷入 BootWeb 引导（约 20~25 秒）
 
 准备工作：
-1. 网线连接电脑与光猫任意 LAN 口（电脑网卡设为自动获取 IP，或手动配置 `192.168.1.100/24`）。
-2. 开启光猫原厂 Telnet（默认地址 `192.168.1.1:23`，默认账号 `root`，密码 `Zte521`）。
+1. 网线连接电脑与设备任意 LAN 口（电脑网卡设为自动获取 IP，或手动配置 `192.168.1.100/24`）。
+2. 开启设备原厂 Telnet（默认地址 `192.168.1.1:23`，默认账号 `root`，密码 `Zte521`）。
 
 > 本工具仅将 BootWeb 写入空闲 `mtd6` 并设置保护性 U-Boot 启动项，不刷写大固件，保留底层启动保护。
 
@@ -86,7 +86,7 @@ ZTE-BootWeb/
 - **图形界面**：双击 `ZTE-BootWeb刷机工具.exe`，确认 IP/账号后点击 **「一键刷入 BootWeb 引导」**。
 - **脚本备选**（若安全软件拦截未签名 `.exe`）：双击 **`一键刷机.bat`** 按提示回车执行。
 
-安装完成后光猫会自动重启，约 **20~25 秒**后进入 BootWeb 恢复台（`http://192.168.1.1/`）。
+安装完成后设备会自动重启，约 **20~25 秒**后进入 BootWeb 恢复台（`http://192.168.1.1/`）。
 
 #### 方式 B：Linux 安装脚本
 

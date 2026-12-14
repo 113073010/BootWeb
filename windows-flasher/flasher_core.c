@@ -505,7 +505,7 @@ static int upload_zx_recv(struct telnet_conn *tn, const struct flasher_callbacks
 		emit_log(cb, "zx_recv 大小校验失败，设备端输出:\n%s", out);
 		return -1;
 	}
-	emit_log(cb, "zx_recv 就绪，已放行光猫临时接收端口 %d", FLASHER_RECV_PORT);
+	emit_log(cb, "zx_recv 就绪，已放行设备临时接收端口 %d", FLASHER_RECV_PORT);
 	return 0;
 }
 
@@ -780,7 +780,7 @@ int flasher_install_bootweb(const struct flasher_config *cfg,
 		const char *model = NULL;
 		if (tn_exec(&tn, "uname -n 2>/dev/null; cat /proc/cmdline 2>/dev/null; cat /proc/mtd", 8000, out, sizeof(out), &rc, NULL, NULL) != 0 ||
 		    check_oem_mtd_table(out, &model, &bw_name) != 0) {
-			emit_log(cb, "安全校验拦截：设备 MTD 分区表与已适配中兴机型预期不符，已中止操作！\n%s", out);
+			emit_log(cb, "安全校验拦截：设备 MTD 分区表与已适配机型预期不符，已中止操作！\n%s", out);
 			tn_close(&tn);
 			return -1;
 		}

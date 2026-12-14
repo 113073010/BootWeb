@@ -256,7 +256,7 @@ Write-Host "==============================================================" -For
 Write-Host "  ZTE-BootWeb 网页版 U-Boot 一键刷机脚本" -ForegroundColor Cyan
 Write-Host "==============================================================" -ForegroundColor Cyan
 
-$HostIp = Read-Host "光猫 IP (直接回车默认 192.168.1.1)"
+$HostIp = Read-Host "设备 IP (直接回车默认 192.168.1.1)"
 if ([string]::IsNullOrWhiteSpace($HostIp)) { $HostIp = "192.168.1.1" }
 $User = Read-Host "Telnet 用户名 (直接回车默认 root)"
 if ([string]::IsNullOrWhiteSpace($User)) { $User = "root" }

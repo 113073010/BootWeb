@@ -176,7 +176,7 @@ static void start_action(enum worker_action act)
 	if (act == ACT_INSTALL) {
 		if (MessageBoxW(
 			g_hwnd,
-			L"确认将网页版 U-Boot (ZTE-BootWeb) 刷入当前光猫吗？\n\n"
+			L"确认将网页版 U-Boot (ZTE-BootWeb) 刷入当前设备吗？\n\n"
 			L"• 仅写入空闲分区 mtd6 并配置 U-Boot 引导项，原厂分区与 U-Boot 代码主体保持不动。\n"
 			L"• 本工具不直接刷写系统固件；刷入完成后约 20~25 秒自动进入 BootWeb 网页台。\n"
 			L"• 届时可在浏览器中自行选择 OpenWrt 固件上传刷入，刷写期间切勿断电。",
@@ -217,7 +217,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 				      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
 				      CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
 
-		mk_ctrl(L"STATIC", L"光猫 IP：", 0, 18, 20, 70, 22, 0);
+		mk_ctrl(L"STATIC", L"设备 IP：", 0, 18, 20, 70, 22, 0);
 		g_hIp = mk_ctrl(L"EDIT", L"192.168.1.1", WS_BORDER | ES_AUTOHSCROLL, 90, 17, 130, 24, IDC_EDIT_IP);
 
 		mk_ctrl(L"STATIC", L"Telnet 端口：", 0, 235, 20, 88, 22, 0);
@@ -233,7 +233,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 		g_hInstall = mk_ctrl(L"BUTTON", L"一键刷入 BootWeb 引导", BS_DEFPUSHBUTTON, 206, 56, 280, 34, IDC_BTN_INSTALL);
 		g_hBootweb = mk_ctrl(L"BUTTON", L"原厂重启进 BootWeb", BS_PUSHBUTTON, 504, 56, 196, 34, IDC_BTN_BOOTWEB);
 
-		g_hStage = mk_ctrl(L"STATIC", L"就绪：请先用网线直连已开启 Telnet 的中兴光猫。", 0, 18, 102, 682, 20, IDC_STATIC_STAGE);
+		g_hStage = mk_ctrl(L"STATIC", L"就绪：请先用网线直连已开启 Telnet 的设备。", 0, 18, 102, 682, 20, IDC_STATIC_STAGE);
 		g_hProg = CreateWindowExW(0, PROGRESS_CLASSW, NULL, WS_CHILD | WS_VISIBLE | PBS_SMOOTH,
 					  18, 126, 682, 20, hwnd, (HMENU)IDC_PROGRESS,
 					  GetModuleHandleW(NULL), NULL);
