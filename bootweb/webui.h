@@ -39,7 +39,9 @@ static const char BOOTWEB_HTML[] =
 ".rst-item input[type=file]{min-width:170px;padding:5px 8px;background:#1e293b}"
 ".rst-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid #334155}"
 "</style></head><body><div class='wrap'>"
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+"<div class='hdr'><h1>ZTE BootWeb 恢复台</h1><span class='badge'>ZX279133 | 192.168.1.1</span></div>"
+#elif defined(SOC_ZX279132)
 "<div class='hdr'><h1>ZTE BootWeb 恢复台</h1><span class='badge'>ZX279132 | 192.168.1.1</span></div>"
 #else
 "<div class='hdr'><h1>ZTE BootWeb 恢复台</h1><span class='badge'>ZX279131 | 192.168.1.1</span></div>"

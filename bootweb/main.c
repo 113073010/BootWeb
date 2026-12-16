@@ -11,11 +11,12 @@ int bootweb_main(int argc, char *const argv[])
 	struct zxbw_state st;
 	int enter_web = 0;
 	int env_upgraded = 0;
+	int ram_force_web = (mmio_r32(FORCE_WEB_MAGIC_ADDR) == FORCE_WEB_MAGIC);
 
 	(void)argc;
 	(void)argv;
 
-	/* U-Boot 2016.01 bootm calls standalone ep twice (FAKE_GO then GO) */
+	/* U-Boot bootm may call standalone ep twice on some versions */
 	if (g_bootm_magic_once != 0x4f4e4345U)
 		return 0;
 	g_bootm_magic_once = 0U;
@@ -31,13 +32,13 @@ int bootweb_main(int argc, char *const argv[])
 	bprintf("\n[BootWeb] ZTE %s BootWeb %s (NAND ID=%02x %02x %02x)\n",
 		hw_get_model_name(), BOOTWEB_VERSION, nand_id[0], nand_id[1], nand_id[2]);
 
-	if (uboot_env_ensure_order() > 0)
+	if (!ram_force_web && uboot_env_ensure_order() > 0)
 		env_upgraded = 1;
 
 	zxbw_load_state(&st);
 	zxbw_get_identity(mac, sn);
 
-	if (mmio_r32(FORCE_WEB_MAGIC_ADDR) == FORCE_WEB_MAGIC) {
+	if (ram_force_web) {
 		mmio_w32(FORCE_WEB_MAGIC_ADDR, 0U);
 		dcache_clean_range((void *)FORCE_WEB_MAGIC_ADDR, 64U);
 		bprintf("[BootWeb] RAM magic detected -> entering Web recovery\n");

@@ -9,7 +9,9 @@ static uint8_t g_mac[6];
 
 static void process_eth_frame(int port, const uint8_t *pkt, uint32_t len);
 
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+#include "eth_zx279133_hw.h"
+#elif defined(SOC_ZX279132)
 #include "eth_zx279132_hw.h"
 #else
 
@@ -656,7 +658,7 @@ static void eth_tx_send(int port, const uint8_t *frame, uint32_t len)
 		}
 	}
 }
-#endif /* !SOC_ZX279132 */
+#endif /* !SOC_ZX279132 && !SOC_ZX279133 */
 
 /* ---------- Checksums & Network Helpers ---------- */
 static uint16_t ip_csum(const void *data, size_t len)
@@ -1664,7 +1666,7 @@ static void process_eth_frame(int port, const uint8_t *pkt, uint32_t len)
 		handle_tcp(port, pkt + 6, src_ip, dst_ip, ip + ihl, tot_len - ihl);
 }
 
-#ifndef SOC_ZX279132
+#if !defined(SOC_ZX279132) && !defined(SOC_ZX279133)
 static void eth_poll_rx(void)
 {
 	int q;
@@ -1741,7 +1743,7 @@ static void eth_poll_rx(void)
 		}
 	}
 }
-#endif /* !SOC_ZX279132 */
+#endif /* !SOC_ZX279132 && !SOC_ZX279133 */
 
 void bootweb_server_run(const uint8_t mac[6], const char *sn)
 {

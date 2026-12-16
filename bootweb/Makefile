@@ -1,5 +1,5 @@
 ifeq ($(shell command -v aarch64-linux-gnu-gcc 2>/dev/null),)
-OPENWRT_STAGING ?= $(firstword $(wildcard /home/wen/WorkBuddy/openwrt/staging_dir /home/wen/WorkBuddy/openwrt1/openwrt/staging_dir))
+OPENWRT_STAGING ?= $(firstword $(wildcard /home/wen/WorkBuddy/openwrt/staging_dir /home/wen/WorkBuddy/openwrt1/openwrt/staging_dir /home/wen/WorkBuddy/openwrt1/immortalwrt-wen/staging_dir))
 export STAGING_DIR ?= $(OPENWRT_STAGING)
 CROSS_COMPILE ?= $(dir $(firstword $(wildcard $(OPENWRT_STAGING)/toolchain-*/bin/aarch64-openwrt-linux-musl-gcc)))aarch64-openwrt-linux-musl-
 else
@@ -18,8 +18,9 @@ LDFLAGS := -nostdlib -static -Wl,--no-warn-rwx-segments -T bootweb.ld
 SRCS_C := hw.c ubi_flash.c eth_httpd.c main.c
 OBJS := start.o $(SRCS_C:.c=.o)
 OBJS_G7615 := start.g7615.o $(SRCS_C:.c=.g7615.o)
+OBJS_133 := start.133.o $(SRCS_C:.c=.133.o)
 
-all: bootweb.uImage bootweb-g7615.uImage ctl/zx_bootweb_ctl ctl/zx_bootweb_ctl_ponwrt
+all: bootweb.uImage bootweb-g7615.uImage bootweb-133.uImage ctl/zx_bootweb_ctl ctl/zx_bootweb_ctl_ponwrt
 
 %.o: %.c hw.h webui.h
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -31,6 +32,12 @@ start.o: start.S
 	$(CC) $(CFLAGS) -DSOC_ZX279132 -c $< -o $@
 
 start.g7615.o: start.S
+	$(CC) $(CFLAGS) -c $< -o $@
+
+%.133.o: %.c hw.h webui.h eth_zx279133_hw.h
+	$(CC) $(CFLAGS) -DSOC_ZX279133 -c $< -o $@
+
+start.133.o: start.S
 	$(CC) $(CFLAGS) -c $< -o $@
 
 bootweb.elf: $(OBJS) bootweb.ld
@@ -51,6 +58,15 @@ bootweb-g7615.bin: bootweb-g7615.elf
 bootweb-g7615.uImage: bootweb-g7615.bin mkimage_standalone.py
 	python3 mkimage_standalone.py bootweb-g7615.bin $@ 0x8f000000 "G7615 BootWeb"
 
+bootweb-133.elf: $(OBJS_133) bootweb.ld
+	$(CC) $(CFLAGS) $(OBJS_133) $(LDFLAGS) -o $@
+
+bootweb-133.bin: bootweb-133.elf
+	$(OBJCOPY) -O binary $< $@
+
+bootweb-133.uImage: bootweb-133.bin mkimage_standalone.py
+	python3 mkimage_standalone.py bootweb-133.bin $@ 0x8f000000 "ZX133 BootWeb"
+
 ctl/zx_bootweb_ctl: ctl/zx_bootweb_ctl.c
 	$(LINUX_CC) -Os -s -static -Wall -Wextra -Werror $< -o $@
 
@@ -58,6 +74,6 @@ ctl/zx_bootweb_ctl_ponwrt: ctl/zx_bootweb_ctl.c
 	$(LINUX_CC) -DPONWRT_FIRMWARE -Os -s -static -Wall -Wextra -Werror $< -o $@
 
 clean:
-	rm -f *.o *.elf *.bin bootweb.uImage bootweb-g7615.uImage ctl/zx_bootweb_ctl ctl/zx_bootweb_ctl_ponwrt
+	rm -f *.o *.elf *.bin bootweb.uImage bootweb-g7615.uImage bootweb-133.uImage ctl/zx_bootweb_ctl ctl/zx_bootweb_ctl_ponwrt
 
 .PHONY: all clean

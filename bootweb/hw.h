@@ -36,7 +36,30 @@
 #define IDM_BASE		0x19280000UL
 #define SW_BASE			0x1a000000UL
 
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+/* G7615AV5 (ZX279133) GPIOs & 16-bit shift-register LED expander */
+#define SR_GPIO_PIN(n)		(0x100U | (uint32_t)(n))
+#define GPIO_SR_DATA		23U
+#define GPIO_SR_CLK		26U
+#define GPIO_SR_LATCH		27U
+#define GPIO_SR_RESET		28U
+
+#define GPIO_BTN_RESET		25U	/* gpio1.9 */
+#define GPIO_BTN_LED		47U	/* gpio2.15 (WPS button) */
+#define GPIO_BTN_WLAN		48U	/* gpio3.0 */
+#define GPIO_LED_POWER		49U	/* gpio3.1 (Power Green, active-low) */
+#define GPIO_LED_FAULT		50U	/* gpio3.2 (Power Red, active-low) */
+#define GPIO_LED_WLAN		SR_GPIO_PIN(2)
+#define GPIO_LED_PON		SR_GPIO_PIN(8)
+#define GPIO_LED_LOS		SR_GPIO_PIN(9)
+#define GPIO_LED_WAN		SR_GPIO_PIN(10)
+#define GPIO_PHY_RST		16U	/* gpio1.0 */
+#define GPIO_CHIP201_RST	35U	/* gpio2.3 */
+#define SSP0_BASE		0x14f05000UL
+#define PPS_BASE		0x18000000UL
+#define SERDES_BASE		0x16100000UL
+#define XPCS_BASE		0x1a000000UL
+#elif defined(SOC_ZX279132)
 /* G7615 GPIOs (buttons/LEDs active-low, phy-rst active-high) */
 #define GPIO_BTN_RESET		26	/* gpio1.10 */
 #define GPIO_BTN_WLAN		1	/* gpio0.1 */
@@ -67,7 +90,30 @@
 #define NAND_TOTAL_BLOCKS	2048U
 
 /* Partition boundaries (128 KiB block indices) */
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+#define BOOTWEB_IH_NAME		"ZX133 BootWeb"
+#define BOOTWEB_IH_NAME_LEN	13U
+
+#define MTD1_UBOOT_START_BLK	0U
+#define MTD1_UBOOT_NR_BLKS	24U	/* 0x00000000..0x00300000 */
+#define MTD1_ENV_START_BLK	20U	/* 0x00280000 = u-boot + 0x280000 */
+#define MTD1_ENV_NR_BLKS	4U	/* block 20 + bad-block spares 21..23 */
+
+#define MTD3_PTAG_START_BLK	40U	/* 0x00500000 */
+#define MTD3_PTAG_NR_BLKS	16U	/* 0x00200000 */
+
+#define MTD6_MW_START_BLK	136U	/* 0x01100000 */
+#define MTD6_MW_NR_BLKS		48U	/* 0x00600000 = 6 MiB */
+
+#define KERNEL1_START_BLK	184U	/* 0x01700000 */
+#define FIRST_RESTORABLE_MTD_IDX 7U	/* kernel2..plugin_data in g_mtd_table_g7615av5 */
+
+#define MTD8_K2_START_BLK	568U	/* 0x04700000 */
+#define MTD8_K2_NR_BLKS		384U	/* 0x03000000 = 48 MiB */
+
+#define UBI_PART_START_BLK	568U	/* 0x04700000 */
+#define UBI_PART_NR_BLKS	1480U	/* 0x0b900000 = 185 MiB (blocks 568..2047) */
+#elif defined(SOC_ZX279132)
 #define BOOTWEB_IH_NAME		"G7615 BootWeb"
 #define BOOTWEB_IH_NAME_LEN	13U
 
@@ -131,6 +177,7 @@
 #define ZXBW_BOARD_F7610M0	0x20U
 #define ZXBW_BOARD_G7615	0x30U
 #define ZXBW_BOARD_HX5_FM1PRO	0x40U
+#define ZXBW_BOARD_G7615AV5	0x50U
 
 struct zxbw_state {
 	uint32_t magic;

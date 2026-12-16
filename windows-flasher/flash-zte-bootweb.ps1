@@ -343,11 +343,12 @@ $tn.Login($User, $Pass)
 $mtd = $tn.Exec("cat /proc/mtd", 8000)
 $isU = ($mtd.Output -match 'mtd1: 000e0000.*"u-boot"') -and ($mtd.Output -match 'mtd6: 00100000.*"middleware"') -and ($mtd.Output -match 'mtd8: 03000000.*"kernel2"')
 $isM0 = ($mtd.Output -match 'mtd1: 000e0000.*"u-boot"') -and ($mtd.Output -match 'mtd6: 00100000.*"middle"') -and ($mtd.Output -match 'mtd7: 02300000.*"kernel1"') -and ($mtd.Output -match 'mtd8: 02300000.*"kernel2"')
+$isG7615Av5 = ($mtd.Output -match 'mtd1: 00300000.*"u-boot"') -and ($mtd.Output -match 'mtd6: 00600000.*"middle"') -and ($mtd.Output -match 'mtd7: 03000000.*"kernel1"') -and ($mtd.Output -match 'mtd8: 03000000.*"kernel2"')
 $isG7615 = ($mtd.Output -match 'mtd1: 00300000.*"u-boot"') -and ($mtd.Output -match 'mtd6: 00600000.*"middle"') -and ($mtd.Output -match 'mtd7: 02800000.*"kernel1"') -and ($mtd.Output -match 'mtd8: 02800000.*"kernel2"')
-if (-not ($isU -or $isM0 -or $isG7615)) {
-    $tn.Close(); throw "安全校验失败：/proc/mtd 与 F7610 / F7610U / F4610U / F7610M0 / G7615 / HX5-FM1Pro 预期不符！`n$($mtd.Output)"
+if (-not ($isU -or $isM0 -or $isG7615 -or $isG7615Av5)) {
+    $tn.Close(); throw "安全校验失败：/proc/mtd 与 F7610 / F7610U / F4610U / F7610M0 / G7615 / HX5-FM1Pro / G7615AV5 预期不符！`n$($mtd.Output)"
 }
-$bwName = if ($isG7615) { "bootweb-g7615.uImage" } else { "bootweb.uImage" }
+$bwName = if ($isG7615Av5) { "bootweb-133.uImage" } elseif ($isG7615) { "bootweb-g7615.uImage" } else { "bootweb.uImage" }
 Write-Host "[1/3] 注入高速接收器 zx_recv..."
 $null = $tn.Exec("rm -f /tmp/zx_recv /upgtempfile/zx_recv && : > /tmp/zx_recv", 5000)
 for ($off = 0; $off -lt $RecvBytes.Length; $off += 96) {
@@ -375,7 +376,7 @@ $inst = $tn.Exec("chmod 755 /tmp/zx_bootweb_ctl && /tmp/zx_bootweb_ctl install /
 if ($inst.Code -ne 0) { $tn.Close(); throw "安装 BootWeb 失败:`n$($inst.Output)" }
 $st = $tn.Exec("/tmp/zx_bootweb_ctl status", 8000)
 Write-Host $st.Output
-$null = $tn.Exec("rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/bootweb-g7615.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv", 5000)
+$null = $tn.Exec("rm -f /tmp/zx_recv /tmp/bootweb.uImage /tmp/bootweb-g7615.uImage /tmp/bootweb-133.uImage /tmp/zx_bootweb_ctl /upgtempfile/zx_recv", 5000)
 if ($st.Output -notmatch "boot_mode: bootweb" -or $st.Output -notmatch "bootweb: installed") { $tn.Close(); throw "zx_bootweb_ctl status 校验异常" }
 
 Write-Host "[3/3] 正在重启设备，约 20~25 秒后将自动进入 BootWeb 网页刷机台..."

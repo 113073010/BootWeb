@@ -18,7 +18,9 @@
 #define FDT_END			9U
 
 #define UBI_PART_FRONT_BLKS	MTD8_K2_NR_BLKS
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+#define UBI_PART_MIN_GOOD	1380U
+#elif defined(SOC_ZX279132)
 #define UBI_PART_MIN_GOOD	1440U
 #else
 #define UBI_PART_MIN_GOOD	1500U
@@ -215,12 +217,16 @@ void zxbw_get_identity(uint8_t mac[6], char sn[32])
 			bw_memcpy(mac, ptag_mac, 6);
 		} else if (read_uboot_ethaddr(mac) != 0) {
 			mac[0] = 0x02; mac[1] = 0x76;
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
 			mac[2] = 0x15;
+			mac[3] = 0x00; mac[4] = 0x00; mac[5] = 0x05;
+#elif defined(SOC_ZX279132)
+			mac[2] = 0x15;
+			mac[3] = 0x00; mac[4] = 0x00; mac[5] = 0x01;
 #else
 			mac[2] = 0x10;
-#endif
 			mac[3] = 0x00; mac[4] = 0x00; mac[5] = 0x01;
+#endif
 		}
 	}
 
@@ -235,7 +241,9 @@ void zxbw_get_identity(uint8_t mac[6], char sn[32])
 		if (ptag_sn[0]) {
 			bw_strlcpy(sn, ptag_sn, 32);
 		} else {
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+			bw_strlcpy(sn, "ZTE-G7615AV5", 32);
+#elif defined(SOC_ZX279132)
 			bw_strlcpy(sn, hw_is_hx5_fm1pro() ? "ZTE-HX5-FM1Pro" : "ZTE-G7615", 32);
 #else
 			bw_strlcpy(sn, hw_is_f7610m0() ? "ZTE-F7610M0" : "ZTE-F7610U", 32);
@@ -651,7 +659,11 @@ static int fdt_next_token(const uint8_t *dtb, uint32_t struct_end, uint32_t stri
 
 static int is_legacy_merged_part(const char *name)
 {
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+	return (bw_strcmp(name, "partition@7700000") == 0 ||
+		bw_strcmp(name, "partition@a300000") == 0 ||
+		bw_strcmp(name, "partition@cf00000") == 0);
+#elif defined(SOC_ZX279132)
 	return (bw_strcmp(name, "partition@6700000") == 0 ||
 		bw_strcmp(name, "partition@9900000") == 0 ||
 		bw_strcmp(name, "partition@cb00000") == 0);
@@ -701,7 +713,9 @@ static int patch_inner_dtb_large_ubi(uint8_t *dtb, uint32_t dtb_len)
 		if (tok == FDT_BEGIN_NODE) {
 			depth++;
 			if (!in_del) {
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+				if (bw_strcmp(sname, "partition@4700000") == 0) {
+#elif defined(SOC_ZX279132)
 				if (bw_strcmp(sname, "partition@3f00000") == 0) {
 #else
 				if (bw_strcmp(sname, "partition@3680000") == 0) {
@@ -718,7 +732,12 @@ static int patch_inner_dtb_large_ubi(uint8_t *dtb, uint32_t dtb_len)
 			    bw_strcmp(sname, "reg") == 0 && plen == 8U) {
 				uint32_t p_addr = be32_r(dtb + pval_off);
 				uint32_t p_size = be32_r(dtb + pval_off + 4U);
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+				if (p_addr == 0x04700000U && p_size != 0x0b900000U) {
+					be32_w(dtb + pval_off + 4U, 0x0b900000U);
+					modified = 1;
+				}
+#elif defined(SOC_ZX279132)
 				if (p_addr == 0x03f00000U && p_size != 0x0c100000U) {
 					be32_w(dtb + pval_off + 4U, 0x0c100000U);
 					modified = 1;
@@ -919,7 +938,9 @@ int mtd8_load_fit_to_ram(uintptr_t dst_addr, uint32_t *out_size)
 	}
 
 	if (patch_fit_fdt_large_ubi(dst, total_sz)) {
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+		bprintf("[BootWeb] Patched legacy kernel FIT FDT for unified 185 MiB UBI\n");
+#elif defined(SOC_ZX279132)
 		bprintf("[BootWeb] Patched legacy kernel FIT FDT for unified 193 MiB UBI\n");
 #else
 		bprintf("[BootWeb] Patched legacy kernel FIT FDT for unified 201.5 MiB UBI\n");
@@ -1491,7 +1512,21 @@ int bootweb_self_update(const uint8_t *img, size_t img_len, char *msg_buf, size_
 static uint8_t s_env_buf[NAND_BLOCK_SIZE];
 static uint8_t s_env_new[NAND_BLOCK_SIZE];
 
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+static const char BOOTWEB_BOOTCMD_KV[] =
+	"bootcmd=mw.l 0x8c000000 0; nand read 0x8e000000 0x1100000 0x40000; "
+	"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000; run bootcmd_orig";
+
+static const char G7615AV5_OEM_BOOTARGS_KV[] =
+	"bootargs=console=ttyAMA0,115200n8 patch=9ff70000 earlyprintk=pl011,0x10d0d000 "
+	"swiotlb=128 vid=104 pcie_pme=nomsi root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M;";
+
+static const char *get_oem_bootcmd_fallback(void)
+{
+	return "setenv bootargs console=ttyAMA0,115200n8 patch=9ff70000 earlyprintk=pl011,0x10d0d000 "
+	       "swiotlb=128 vid=104 pcie_pme=nomsi root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M; zxboot";
+}
+#elif defined(SOC_ZX279132)
 static const char BOOTWEB_BOOTCMD_KV[] =
 	"bootcmd=mw.l 0x8c000000 0; nand read 0x8e000000 0x1100000 0x40000; "
 	"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000; run bootcmd_orig";
@@ -1756,7 +1791,11 @@ int uboot_env_ensure_order(void)
 	} else if (bootcmd_idx >= 0 && ent_len[bootcmd_idx] > 8U) {
 		const char *cur = (const char *)&s_env_buf[ent_off[bootcmd_idx] + 8U];
 		uint32_t cur_len = ent_len[bootcmd_idx] - 8U;
-		if (!mem_contains(cur, cur_len, "0x8e000000")) {
+		if (!mem_contains(cur, cur_len, "0x8e000000")
+#ifdef SOC_ZX279133
+		    && mem_contains(cur, cur_len, "setenv bootargs")
+#endif
+		   ) {
 			orig_val = cur;
 			orig_val_len = cur_len;
 		}
@@ -1773,11 +1812,24 @@ int uboot_env_ensure_order(void)
 		       (bw_memcmp(&s_env_buf[ent_off[bootcmd_idx]],
 				  BOOTWEB_BOOTCMD_KV, bcmd_kv_len) != 0);
 	need_orig = (orig_idx < 0) || (ent_len[orig_idx] <= 13U);
+#ifdef SOC_ZX279133
+	if (!mem_contains(orig_val, orig_val_len, "setenv bootargs") ||
+	    mem_contains(orig_val, orig_val_len, "mtdblock13")) {
+		orig_val = get_oem_bootcmd_fallback();
+		orig_val_len = (uint32_t)bw_strlen(orig_val);
+		need_orig = 1;
+	}
+	if (flags_idx < 0)
+		need_order = 1;
+	else
+		need_order = (bootcmd_idx < 0 || flags_idx < bootcmd_idx);
+#else
 #ifdef SOC_ZX279132
 	if (orig_norm)
 		need_orig = 1;
 #endif
 	need_order = (flags_idx >= 0) && (bootcmd_idx < 0 || flags_idx < bootcmd_idx);
+#endif
 
 	if (!need_bootcmd && !need_orig && !need_order)
 		return 0;
@@ -1794,6 +1846,21 @@ int uboot_env_ensure_order(void)
 		}
 	}
 
+#ifdef SOC_ZX279133
+	{
+		static const char dflt_flags[] = ".flags=bootcmd:sr";
+		const char *fl_kv = (flags_idx >= 0) ? (const char *)&s_env_buf[ent_off[flags_idx]] : dflt_flags;
+		uint32_t fl_len = (flags_idx >= 0) ? ent_len[flags_idx] : (uint32_t)(sizeof(dflt_flags) - 1U);
+		if (env_append_pair(s_env_new, &dst_off, NULL, 0,
+				    BOOTWEB_BOOTCMD_KV, bcmd_kv_len) != 0 ||
+		    env_append_pair(s_env_new, &dst_off, "bootcmd_orig=", 13U,
+				    orig_val, orig_val_len) != 0 ||
+		    env_append_pair(s_env_new, &dst_off, NULL, 0, fl_kv, fl_len) != 0) {
+			bprintf("[BootWeb] warn: U-Boot env overflow adding bootcmd/orig\n");
+			return -1;
+		}
+	}
+#else
 	if (env_append_pair(s_env_new, &dst_off, NULL, 0,
 			    BOOTWEB_BOOTCMD_KV, bcmd_kv_len) != 0 ||
 	    env_append_pair(s_env_new, &dst_off, "bootcmd_orig=", 13U,
@@ -1805,6 +1872,7 @@ int uboot_env_ensure_order(void)
 		bprintf("[BootWeb] warn: U-Boot env overflow adding bootcmd/orig\n");
 		return -1;
 	}
+#endif
 
 	npages = write_verified_env_block(env_blk, s_env_new, dst_off, NULL, 0);
 	if (npages < 0) {
@@ -1893,6 +1961,7 @@ static int uboot_env_restore_oem(char *msg_buf, size_t msg_sz)
 	static char norm_orig[512];
 	int orig_norm = 0;
 #endif
+	(void)orig_val_len;
 
 	for (env_blk = MTD1_ENV_START_BLK;
 	     env_blk < MTD1_ENV_START_BLK + MTD1_ENV_NR_BLKS; env_blk++) {
@@ -1955,15 +2024,28 @@ static int uboot_env_restore_oem(char *msg_buf, size_t msg_sz)
 		uint32_t len = ent_len[i];
 
 		if ((len >= 7U && bw_strncmp(kv, ".flags=", 7) == 0) ||
-		    (len >= 10U && bw_strncmp(kv, "ethrotate=", 10) == 0) ||
 		    (len >= 8U && bw_strncmp(kv, "oemboot=", 8) == 0) ||
+#ifdef SOC_ZX279133
+		    (len >= 9U && bw_strncmp(kv, "bootargs=", 9) == 0) ||
+#else
+		    (len >= 10U && bw_strncmp(kv, "ethrotate=", 10) == 0) ||
+#endif
 		    (len >= 13U && bw_strncmp(kv, "bootcmd_orig=", 13) == 0))
 			continue;
 
 		if (len >= 8U && bw_strncmp(kv, "bootcmd=", 8) == 0) {
 			if (!wrote_bootcmd) {
+#ifdef SOC_ZX279133
+				static const char zxboot_val[] = "zxboot";
+				if (env_append_pair(s_env_new, &dst_off, "bootcmd=", 8U,
+						    zxboot_val, (uint32_t)(sizeof(zxboot_val) - 1U)) != 0 ||
+				    env_append_pair(s_env_new, &dst_off, NULL, 0,
+						    G7615AV5_OEM_BOOTARGS_KV,
+						    (uint32_t)(sizeof(G7615AV5_OEM_BOOTARGS_KV) - 1U)) != 0) {
+#else
 				if (env_append_pair(s_env_new, &dst_off, "bootcmd=", 8U,
 						    orig_val, orig_val_len) != 0) {
+#endif
 					bsnprintf(msg_buf, msg_sz, "U-Boot 环境变量空间不足");
 					return -1;
 				}
@@ -1998,8 +2080,17 @@ static int uboot_env_restore_oem(char *msg_buf, size_t msg_sz)
 		}
 	}
 	if (!wrote_bootcmd) {
+#ifdef SOC_ZX279133
+		static const char zxboot_val[] = "zxboot";
+		if (env_append_pair(s_env_new, &dst_off, "bootcmd=", 8U,
+				    zxboot_val, (uint32_t)(sizeof(zxboot_val) - 1U)) != 0 ||
+		    env_append_pair(s_env_new, &dst_off, NULL, 0,
+				    G7615AV5_OEM_BOOTARGS_KV,
+				    (uint32_t)(sizeof(G7615AV5_OEM_BOOTARGS_KV) - 1U)) != 0) {
+#else
 		if (env_append_pair(s_env_new, &dst_off, "bootcmd=", 8U,
 				    orig_val, orig_val_len) != 0) {
+#endif
 			bsnprintf(msg_buf, msg_sz, "U-Boot 环境变量空间不足");
 			return -1;
 		}

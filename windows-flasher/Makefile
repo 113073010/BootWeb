@@ -1,5 +1,5 @@
 ifeq ($(shell command -v aarch64-linux-gnu-gcc 2>/dev/null),)
-OPENWRT_STAGING ?= $(firstword $(wildcard /home/wen/WorkBuddy/openwrt/staging_dir /home/wen/WorkBuddy/openwrt1/openwrt/staging_dir))
+OPENWRT_STAGING ?= $(firstword $(wildcard /home/wen/WorkBuddy/openwrt/staging_dir /home/wen/WorkBuddy/openwrt1/openwrt/staging_dir /home/wen/WorkBuddy/openwrt1/immortalwrt-wen/staging_dir))
 export STAGING_DIR ?= $(OPENWRT_STAGING)
 AARCH64_CC ?= $(firstword $(wildcard $(OPENWRT_STAGING)/toolchain-*/bin/aarch64-openwrt-linux-musl-gcc))
 AARCH64_STRIP ?= $(firstword $(wildcard $(OPENWRT_STAGING)/toolchain-*/bin/aarch64-openwrt-linux-musl-strip))
@@ -21,6 +21,7 @@ ZIP_OUT := $(OUT_DIR)/ZTE-BootWeb-Windows刷机工具.zip
 EMBED_DEPS := zx_recv \
 	$(BOOTWEB_DIR)/bootweb.uImage \
 	$(BOOTWEB_DIR)/bootweb-g7615.uImage \
+	$(BOOTWEB_DIR)/bootweb-133.uImage \
 	$(BOOTWEB_DIR)/ctl/zx_bootweb_ctl \
 	gen_embed.py
 

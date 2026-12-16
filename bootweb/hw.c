@@ -288,6 +288,26 @@ int bsnprintf(char *buf, size_t sz, const char *fmt, ...)
 #define GPIO_OUT_SET(b)		(GPIO_BASE + ((b) * 0x40U) + 0x18U)
 #define GPIO_OUT_CLR(b)		(GPIO_BASE + ((b) * 0x40U) + 0x1cU)
 
+#ifdef SOC_ZX279133
+static uint16_t g_sr_shadow = 0xffffU;
+
+static void sr_gpio_flush(void)
+{
+	uint32_t i;
+
+	gpio_set_output(GPIO_SR_LATCH, 0);
+	for (i = 0; i < 16U; i++) {
+		gpio_set_output(GPIO_SR_DATA, (g_sr_shadow >> i) & 1U);
+		udelay(1);
+		gpio_set_output(GPIO_SR_CLK, 0);
+		udelay(1);
+		gpio_set_output(GPIO_SR_CLK, 1);
+		udelay(1);
+	}
+	gpio_set_output(GPIO_SR_LATCH, 1);
+}
+#endif
+
 void gpio_init(void)
 {
 	static const uint32_t btns[3] = {
@@ -295,7 +315,23 @@ void gpio_init(void)
 	};
 	size_t i;
 
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+	static const uint32_t pinmux1_init[6] = {
+		0x2000c8e3U, 0x012db018U, 0x00fc17eaU,
+		0x5569b6dbU, 0x00000f05U, 0x000000fbU,
+	};
+	mmio_w32(TOPCRM_BASE + 0x38U, mmio_r32(TOPCRM_BASE + 0x38U) | (3U << 15));
+	for (i = 0; i < 6U; i++)
+		mmio_w32(PINMUX1_BASE + (i * 4U), pinmux1_init[i]);
+	gpio_set_output(GPIO_PHY_RST, 1);
+	gpio_set_output(GPIO_CHIP201_RST, 1);
+	gpio_set_output(GPIO_SR_DATA, 0);
+	gpio_set_output(GPIO_SR_CLK, 0);
+	gpio_set_output(GPIO_SR_LATCH, 1);
+	gpio_set_output(GPIO_SR_RESET, 1);
+	g_sr_shadow = 0xffffU;
+	sr_gpio_flush();
+#elif defined(SOC_ZX279132)
 	/* Ensure PinMux1 GPIO/RGMII/MDIO pads match G7615/HX5-FM1Pro hardware before touching GPIOs */
 	static const uint32_t pinmux1_init[6] = {
 		0x1e00c8e7U, 0x096d8258U, 0x0007fbffU,
@@ -346,7 +382,31 @@ void gpio_set_output(uint32_t pin, int high)
 
 void led_set(uint32_t pin, int on)
 {
-	/* All F7610U LEDs are active-low */
+#ifdef SOC_ZX279133
+	if (pin & 0x100U) {
+		uint32_t bit = pin & 0xfU;
+		if (on)
+			g_sr_shadow &= (uint16_t)~(1U << bit);
+		else
+			g_sr_shadow |= (uint16_t)(1U << bit);
+		sr_gpio_flush();
+		return;
+	}
+	if (pin == GPIO_LED_FAULT) {
+		gpio_set_output(GPIO_LED_FAULT, on ? 0 : 1);
+		if (on)
+			gpio_set_output(GPIO_LED_POWER, 1);
+		led_set(GPIO_LED_LOS, on);
+		return;
+	}
+	if (pin == GPIO_LED_POWER) {
+		if (on)
+			gpio_set_output(GPIO_LED_FAULT, 1);
+		gpio_set_output(GPIO_LED_POWER, on ? 0 : 1);
+		return;
+	}
+#endif
+	/* LEDs are active-low */
 	gpio_set_output(pin, on ? 0 : 1);
 }
 
@@ -355,7 +415,7 @@ void soc_reset(void)
 	bprintf("[BootWeb] Rebooting SoC...\n");
 	uart_flush();
 	mdelay(20);
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279132) || defined(SOC_ZX279133)
 	mmio_w32(TOPCRM_BASE + 0x204U, 1U);
 #else
 	mmio_w32(TOPCRM_BASE + 0x04U, 0x103U);
@@ -670,7 +730,10 @@ int nand_init(uint8_t id_out[4])
 	uint8_t cfg = 0;
 	uint8_t need = 0x10U;
 
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279132) || defined(SOC_ZX279133)
+#ifdef SOC_ZX279133
+	mmio_w32(TOPCRM_BASE + 0x38U, mmio_r32(TOPCRM_BASE + 0x38U) | (3U << 15));
+#endif
 	/* Enable SPIFC clocks and ensure CS0 is selected (bit 29 = 0) */
 	mmio_w32(LSP0CRPM_BASE + 0x2cU, mmio_r32(LSP0CRPM_BASE + 0x2cU) | 0x13U);
 	mmio_w32(LSP0CRPM_BASE + 0x3cU, mmio_r32(LSP0CRPM_BASE + 0x3cU) & ~0x20000000U);
@@ -807,7 +870,43 @@ int nand_write_page(uint32_t block, uint32_t page, const uint8_t *buf)
 	return 0;
 }
 
-#ifdef SOC_ZX279132
+#if defined(SOC_ZX279133)
+static const struct mtd_info_entry g_mtd_table_g7615av5[11] = {
+	{ "u-boot",         0x0000000U, 0x0300000U },
+	{ "others",         0x0300000U, 0x0200000U },
+	{ "parameter_tags", 0x0500000U, 0x0200000U },
+	{ "wlan",           0x0700000U, 0x0200000U },
+	{ "usercfg",        0x0900000U, 0x0800000U },
+	{ "middle",         0x1100000U, 0x0600000U },
+	{ "kernel1",        0x1700000U, 0x3000000U },
+	{ "kernel2",        0x4700000U, 0x3000000U },
+	{ "osgi1",          0x7700000U, 0x2c00000U },
+	{ "osgi2",          0xa300000U, 0x2c00000U },
+	{ "plugin_data",    0xcf00000U, 0x3100000U },
+};
+
+int hw_is_f7610m0(void)
+{
+	return 0;
+}
+
+int hw_is_hx5_fm1pro(void)
+{
+	return 0;
+}
+
+const char *hw_get_model_name(void)
+{
+	return "ZXHN G7615AV5 (256MB)";
+}
+
+const struct mtd_info_entry *get_mtd_table(uint32_t *count)
+{
+	if (count)
+		*count = 11U;
+	return g_mtd_table_g7615av5;
+}
+#elif defined(SOC_ZX279132)
 static const struct mtd_info_entry g_mtd_table_g7615[11] = {
 	{ "u-boot",         0x0000000U, 0x0300000U },
 	{ "others",         0x0300000U, 0x0200000U },
