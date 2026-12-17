@@ -83,8 +83,8 @@ static inline void zx33_dma_mb(void)
 }
 
 /* Logical ports 0..3 -> LAN1..LAN4 */
-static const uint8_t g_np_port[BW_NR_PORTS] = { 5, 2, 3, 4 };
-static const uint8_t g_phy_addr[BW_NR_PORTS] = { 1, 11, 12, 13 };
+static uint8_t g_np_port[BW_NR_PORTS] = { 5, 2, 3, 4 };
+static uint8_t g_phy_addr[BW_NR_PORTS] = { 1, 11, 12, 13 };
 static int g_phy_state[BW_NR_PORTS];
 static int g_has_chip201;
 static int g_lan1_sds_mode = -1;
@@ -656,7 +656,7 @@ static uint32_t red133_in_q_cfg(uint32_t q)
 		return (0x1000U << 14) | 0x0040U;
 	if (q < 0x140U)
 		return (0x0800U << 14) | 0x0008U;
-	if (q >= 0x148U && q <= 0x160U && !(q & 0x7U))
+	if (q >= 0x140U && q <= 0x160U && !(q & 0x7U))
 		return (0x1400U << 14) | 0x0240U;
 	if (q <= 0x167U)
 		return (0x0400U << 14) | 0x0008U;
@@ -919,11 +919,13 @@ static void phy_poll_lan1(void)
 
 static void phy_poll_once(void)
 {
+	int is_v2 = hw_is_g7611v2();
 	int i;
 
-	phy_poll_lan1();
+	if (!is_v2)
+		phy_poll_lan1();
 
-	for (i = 1; i < BW_NR_PORTS; i++) {
+	for (i = is_v2 ? 0 : 1; i < BW_NR_PORTS; i++) {
 		int p1e, st;
 
 		p1e = mdio_read_reg(g_phy_addr[i], 0x1e);
@@ -1085,7 +1087,7 @@ static void zx_eth_hw_init(const uint8_t mac[6])
 
 	/* TM / RED tables (ZX279133 BMU=0 SMCT mode) */
 	nppt_w(0x20004U, 0x000000fcU);
-	nppt_w(0x200ecU, 0x0000017cU);
+	nppt_w(0x200ecU, 0x0000017eU);
 	nppt_w(0x20040U, 0x00001f40U);
 	nppt_w(0x20044U, 0x0fff0fffU);
 	nppt_w(0x20048U, 0x0fff0fffU);
@@ -1250,14 +1252,42 @@ static void zx_eth_hw_init(const uint8_t mac[6])
 	g_tx_idx = 0U;
 	g_tx_inflight = 0U;
 
-	/* Init SMAC1..3 for 1G LAN2..4 */
+	/* Configure port-to-NP/PHY mapping: G7611V2 uses SMAC0..3 + GEPHY0..3 (10..13) */
+	if (hw_is_g7611v2()) {
+		g_np_port[0] = 1; g_np_port[1] = 2; g_np_port[2] = 3; g_np_port[3] = 4;
+		g_phy_addr[0] = 10; g_phy_addr[1] = 11; g_phy_addr[2] = 12; g_phy_addr[3] = 13;
+	} else {
+		g_np_port[0] = 5; g_np_port[1] = 2; g_np_port[2] = 3; g_np_port[3] = 4;
+		g_phy_addr[0] = 1; g_phy_addr[1] = 11; g_phy_addr[2] = 12; g_phy_addr[3] = 13;
+	}
+
+	g_has_chip201 = 0;
+	g_lan1_sds_mode = -1;
+	if (hw_is_g7611v2()) {
+		for (i = 0U; i < BW_NR_PORTS; i++) {
+			smac_init_port((int)i);
+			g_phy_state[i] = -1;
+		}
+		/* Enable SIPC TX+RX+clk */
+		nppt_w(0x04000U, 3U);
+
+		/* Wake internal GEPHYs (10, 11, 12, 13) if BMCR_PDOWN is set */
+		for (i = 0U; i < BW_NR_PORTS; i++) {
+			int bmcr = mdio_read_reg(g_phy_addr[i], 0x00);
+			if (bmcr >= 0 && (bmcr & 0x0800))
+				mdio_write_reg(g_phy_addr[i], 0x00,
+					       (uint16_t)(((uint32_t)bmcr & ~0x0800U) | 0x1200U));
+		}
+		phy_poll_once();
+		return;
+	}
+
+	/* G7615AV5: Init SMAC1..3 for 1G LAN2..4 */
 	for (i = 1U; i < BW_NR_PORTS; i++) {
 		smac_init_port((int)i);
 		g_phy_state[i] = -1;
 	}
 	g_phy_state[0] = -1;
-	g_has_chip201 = 0;
-	g_lan1_sds_mode = -1;
 
 	/* Hardware reset & init Chip_201 + RTL8221B (LAN1 2.5G) + internal GEPHYs */
 	gpio_set_output(GPIO_CHIP201_RST, 0);
@@ -1305,7 +1335,7 @@ static void eth_tx_port(int port, const uint8_t *frame, uint32_t len)
 
 	if (len > 1536U || port < 0 || port >= BW_NR_PORTS)
 		return;
-	if (port == 0 && !g_has_chip201)
+	if (port == 0 && !hw_is_g7611v2() && !g_has_chip201)
 		return;
 
 	while (g_tx_inflight >= 64U && tries++ < 50000) {
@@ -1321,7 +1351,7 @@ static void eth_tx_port(int port, const uint8_t *frame, uint32_t len)
 	buf_base = ZX33_TX_BUF_PA + (uintptr_t)slot * ZX33_NORM_STRIDE;
 	dst = (uint8_t *)(buf_base + ZX33_TX_OFFSET);
 
-	if (port == 0) {
+	if (port == 0 && g_has_chip201) {
 		/* Prepend Chip_201 4-byte miniolt tag (0x0703, 0x0000) after src MAC */
 		bw_memcpy(dst, frame, 12U);
 		dst[12] = (uint8_t)(MIN_LAN1_TPID >> 8);

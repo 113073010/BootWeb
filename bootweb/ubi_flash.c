@@ -82,6 +82,10 @@ int zxbw_save_state(const struct zxbw_state *st_in)
 	bw_memcpy(&st, st_in, sizeof(st));
 	st.magic = ZXBW_STATE_MAGIC;
 	st.version = ZXBW_STATE_VERSION;
+#if defined(SOC_ZX279133)
+	if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U)
+		st.reserved0 |= hw_is_g7611v2() ? ZXBW_BOARD_G7611V2 : ZXBW_BOARD_G7615AV5;
+#endif
 	st.crc32 = crc32_ieee(&st, offsetof(struct zxbw_state, crc32));
 
 	bw_memset(pg, 0xff, sizeof(pg));
@@ -242,7 +246,7 @@ void zxbw_get_identity(uint8_t mac[6], char sn[32])
 			bw_strlcpy(sn, ptag_sn, 32);
 		} else {
 #if defined(SOC_ZX279133)
-			bw_strlcpy(sn, "ZTE-G7615AV5", 32);
+			bw_strlcpy(sn, hw_is_g7611v2() ? "ZTE-G7611V2" : "ZTE-G7615AV5", 32);
 #elif defined(SOC_ZX279132)
 			bw_strlcpy(sn, hw_is_hx5_fm1pro() ? "ZTE-HX5-FM1Pro" : "ZTE-G7615", 32);
 #else
@@ -1521,8 +1525,28 @@ static const char G7615AV5_OEM_BOOTARGS_KV[] =
 	"bootargs=console=ttyAMA0,115200n8 patch=9ff70000 earlyprintk=pl011,0x10d0d000 "
 	"swiotlb=128 vid=104 pcie_pme=nomsi root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M;";
 
+static const char G7611V2_OEM_BOOTARGS_KV[] =
+	"bootargs=console=ttyAMA0,115200n8 patch=9ff70000 earlyprintk=pl011,0x10d0d000 "
+	"swiotlb=128 vid=81 pcie_pme=nomsi root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M;";
+
+static const char *get_oem_bootargs_kv(uint32_t *len_out)
+{
+	if (hw_is_g7611v2()) {
+		if (len_out)
+			*len_out = (uint32_t)(sizeof(G7611V2_OEM_BOOTARGS_KV) - 1U);
+		return G7611V2_OEM_BOOTARGS_KV;
+	}
+	if (len_out)
+		*len_out = (uint32_t)(sizeof(G7615AV5_OEM_BOOTARGS_KV) - 1U);
+	return G7615AV5_OEM_BOOTARGS_KV;
+}
+
 static const char *get_oem_bootcmd_fallback(void)
 {
+	if (hw_is_g7611v2()) {
+		return "setenv bootargs console=ttyAMA0,115200n8 patch=9ff70000 earlyprintk=pl011,0x10d0d000 "
+		       "swiotlb=128 vid=81 pcie_pme=nomsi root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M; zxboot";
+	}
 	return "setenv bootargs console=ttyAMA0,115200n8 patch=9ff70000 earlyprintk=pl011,0x10d0d000 "
 	       "swiotlb=128 vid=104 pcie_pme=nomsi root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M; zxboot";
 }
@@ -1814,7 +1838,8 @@ int uboot_env_ensure_order(void)
 	need_orig = (orig_idx < 0) || (ent_len[orig_idx] <= 13U);
 #ifdef SOC_ZX279133
 	if (!mem_contains(orig_val, orig_val_len, "setenv bootargs") ||
-	    mem_contains(orig_val, orig_val_len, "mtdblock13")) {
+	    mem_contains(orig_val, orig_val_len, "mtdblock13") ||
+	    !mem_contains(orig_val, orig_val_len, hw_is_g7611v2() ? "vid=81" : "vid=104")) {
 		orig_val = get_oem_bootcmd_fallback();
 		orig_val_len = (uint32_t)bw_strlen(orig_val);
 		need_orig = 1;
@@ -2037,11 +2062,12 @@ static int uboot_env_restore_oem(char *msg_buf, size_t msg_sz)
 			if (!wrote_bootcmd) {
 #ifdef SOC_ZX279133
 				static const char zxboot_val[] = "zxboot";
+				uint32_t bargs_len = 0U;
+				const char *bargs_kv = get_oem_bootargs_kv(&bargs_len);
 				if (env_append_pair(s_env_new, &dst_off, "bootcmd=", 8U,
 						    zxboot_val, (uint32_t)(sizeof(zxboot_val) - 1U)) != 0 ||
 				    env_append_pair(s_env_new, &dst_off, NULL, 0,
-						    G7615AV5_OEM_BOOTARGS_KV,
-						    (uint32_t)(sizeof(G7615AV5_OEM_BOOTARGS_KV) - 1U)) != 0) {
+						    bargs_kv, bargs_len) != 0) {
 #else
 				if (env_append_pair(s_env_new, &dst_off, "bootcmd=", 8U,
 						    orig_val, orig_val_len) != 0) {
@@ -2082,11 +2108,12 @@ static int uboot_env_restore_oem(char *msg_buf, size_t msg_sz)
 	if (!wrote_bootcmd) {
 #ifdef SOC_ZX279133
 		static const char zxboot_val[] = "zxboot";
+		uint32_t bargs_len = 0U;
+		const char *bargs_kv = get_oem_bootargs_kv(&bargs_len);
 		if (env_append_pair(s_env_new, &dst_off, "bootcmd=", 8U,
 				    zxboot_val, (uint32_t)(sizeof(zxboot_val) - 1U)) != 0 ||
 		    env_append_pair(s_env_new, &dst_off, NULL, 0,
-				    G7615AV5_OEM_BOOTARGS_KV,
-				    (uint32_t)(sizeof(G7615AV5_OEM_BOOTARGS_KV) - 1U)) != 0) {
+				    bargs_kv, bargs_len) != 0) {
 #else
 		if (env_append_pair(s_env_new, &dst_off, "bootcmd=", 8U,
 				    orig_val, orig_val_len) != 0) {

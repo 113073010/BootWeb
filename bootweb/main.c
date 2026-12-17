@@ -22,12 +22,13 @@ int bootweb_main(int argc, char *const argv[])
 	g_bootm_magic_once = 0U;
 
 	timer_init();
-	gpio_init();
 
 	if (nand_init(nand_id) != 0) {
 		bprintf("[BootWeb] SPI-NAND init failed!\n");
 		return -1;
 	}
+
+	gpio_init();
 
 	bprintf("\n[BootWeb] ZTE %s BootWeb %s (NAND ID=%02x %02x %02x)\n",
 		hw_get_model_name(), BOOTWEB_VERSION, nand_id[0], nand_id[1], nand_id[2]);
@@ -52,13 +53,13 @@ int bootweb_main(int argc, char *const argv[])
 		/* 3000ms WiFi / LED / Reset button window (active-low GPIO 40/42/44) */
 		uint64_t t0 = get_time_ms();
 		uint32_t low_ms = 0;
-		int pressed_btn = 0;
+		int pressed_btn = -1;
 		bprintf("[BootWeb] Hold WiFi / LED / Reset button within 3s for Web recovery...\n");
 		while ((get_time_ms() - t0) < 3000ULL) {
 			uint64_t elapsed = get_time_ms() - t0;
 			int btn = recovery_button_pressed();
 			led_set(GPIO_LED_FAULT, ((elapsed / 80ULL) & 1ULL) ? 1 : 0);
-			if (btn != 0) {
+			if (btn >= 0) {
 				low_ms += 10U;
 				pressed_btn = btn;
 				if (low_ms >= 50U) {
@@ -69,7 +70,7 @@ int bootweb_main(int argc, char *const argv[])
 				}
 			} else {
 				low_ms = 0;
-				pressed_btn = 0;
+				pressed_btn = -1;
 			}
 			mdelay(10);
 		}

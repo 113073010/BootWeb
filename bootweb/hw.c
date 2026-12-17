@@ -308,47 +308,85 @@ static void sr_gpio_flush(void)
 }
 #endif
 
+static void gpio_set_dir_in(uint32_t pin)
+{
+	uint32_t b = pin >> 4;
+	uint32_t m = 1U << (pin & 15U);
+	mmio_w32(GPIO_DIR(b), mmio_r32(GPIO_DIR(b)) & ~m);
+}
+
 void gpio_init(void)
 {
-	static const uint32_t btns[3] = {
-		GPIO_BTN_RESET, GPIO_BTN_WLAN, GPIO_BTN_LED
-	};
 	size_t i;
 
 #if defined(SOC_ZX279133)
-	static const uint32_t pinmux1_init[6] = {
-		0x2000c8e3U, 0x012db018U, 0x00fc17eaU,
-		0x5569b6dbU, 0x00000f05U, 0x000000fbU,
-	};
 	mmio_w32(TOPCRM_BASE + 0x38U, mmio_r32(TOPCRM_BASE + 0x38U) | (3U << 15));
-	for (i = 0; i < 6U; i++)
-		mmio_w32(PINMUX1_BASE + (i * 4U), pinmux1_init[i]);
-	gpio_set_output(GPIO_PHY_RST, 1);
-	gpio_set_output(GPIO_CHIP201_RST, 1);
-	gpio_set_output(GPIO_SR_DATA, 0);
-	gpio_set_output(GPIO_SR_CLK, 0);
-	gpio_set_output(GPIO_SR_LATCH, 1);
-	gpio_set_output(GPIO_SR_RESET, 1);
-	g_sr_shadow = 0xffffU;
-	sr_gpio_flush();
+	if (hw_is_g7611v2()) {
+		static const uint32_t pinmux1_g7611v2[6] = {
+			0x3e00c8e3U, 0x012db018U, 0x00fdd7efU,
+			0x55000000U, 0x000000a5U, 0x000000fbU,
+		};
+		static const uint32_t btns_v2[3] = {
+			GPIO_G7611V2_BTN_RESET, GPIO_G7611V2_BTN_WLAN, GPIO_G7611V2_BTN_WPS
+		};
+		for (i = 0; i < 6U; i++)
+			mmio_w32(PINMUX1_BASE + (i * 4U), pinmux1_g7611v2[i]);
+		gpio_set_output(GPIO_CHIP201_RST, 1);
+		gpio_set_output(GPIO_G7611V2_LED_PON, 1);
+		gpio_set_output(GPIO_G7611V2_LED_PHONE, 1);
+		gpio_set_output(GPIO_G7611V2_LED_LOS, 1);
+		gpio_set_output(GPIO_G7611V2_LED_WAN, 1);
+		gpio_set_output(GPIO_G7611V2_LED_WLAN, 1);
+		gpio_set_output(GPIO_G7611V2_LED_POWER, 0);
+		for (i = 0; i < sizeof(btns_v2) / sizeof(btns_v2[0]); i++)
+			gpio_set_dir_in(btns_v2[i]);
+		return;
+	}
+	{
+		static const uint32_t pinmux1_init[6] = {
+			0x2000c8e3U, 0x012db018U, 0x00fc17eaU,
+			0x5569b6dbU, 0x00000f05U, 0x000000fbU,
+		};
+		static const uint32_t btns[3] = {
+			GPIO_BTN_RESET, GPIO_BTN_WLAN, GPIO_BTN_LED
+		};
+		for (i = 0; i < 6U; i++)
+			mmio_w32(PINMUX1_BASE + (i * 4U), pinmux1_init[i]);
+		gpio_set_output(GPIO_PHY_RST, 1);
+		gpio_set_output(GPIO_CHIP201_RST, 1);
+		gpio_set_output(GPIO_SR_DATA, 0);
+		gpio_set_output(GPIO_SR_CLK, 0);
+		gpio_set_output(GPIO_SR_LATCH, 1);
+		gpio_set_output(GPIO_SR_RESET, 1);
+		g_sr_shadow = 0xffffU;
+		sr_gpio_flush();
+		for (i = 0; i < sizeof(btns) / sizeof(btns[0]); i++)
+			gpio_set_dir_in(btns[i]);
+		return;
+	}
 #elif defined(SOC_ZX279132)
 	/* Ensure PinMux1 GPIO/RGMII/MDIO pads match G7615/HX5-FM1Pro hardware before touching GPIOs */
 	static const uint32_t pinmux1_init[6] = {
 		0x1e00c8e7U, 0x096d8258U, 0x0007fbffU,
 		0x5569b6dbU, 0x000007a5U, 0x000000fbU,
 	};
+	static const uint32_t btns[3] = {
+		GPIO_BTN_RESET, GPIO_BTN_WLAN, GPIO_BTN_LED
+	};
 	for (i = 0; i < 6U; i++)
 		mmio_w32(PINMUX1_BASE + (i * 4U), pinmux1_init[i]);
 	/* Ensure external/internal PHYs are out of reset */
 	gpio_set_output(GPIO_PHY_RST, 1);
+	for (i = 0; i < sizeof(btns) / sizeof(btns[0]); i++)
+		gpio_set_dir_in(btns[i]);
 #else
+	static const uint32_t btns[3] = {
+		GPIO_BTN_RESET, GPIO_BTN_WLAN, GPIO_BTN_LED
+	};
 	mmio_w32(LSP0CRPM_BASE + 0x40U, mmio_r32(LSP0CRPM_BASE + 0x40U) | 0x1U);
+	for (i = 0; i < sizeof(btns) / sizeof(btns[0]); i++)
+		gpio_set_dir_in(btns[i]);
 #endif
-	for (i = 0; i < sizeof(btns) / sizeof(btns[0]); i++) {
-		uint32_t b = btns[i] >> 4;
-		uint32_t m = 1U << (btns[i] & 15U);
-		mmio_w32(GPIO_DIR(b), mmio_r32(GPIO_DIR(b)) & ~m);
-	}
 }
 
 int gpio_get(uint32_t pin)
@@ -360,13 +398,24 @@ int gpio_get(uint32_t pin)
 
 int recovery_button_pressed(void)
 {
+#if defined(SOC_ZX279133)
+	if (hw_is_g7611v2()) {
+		if (gpio_get(GPIO_G7611V2_BTN_RESET) == 0)
+			return (int)GPIO_G7611V2_BTN_RESET;
+		if (gpio_get(GPIO_G7611V2_BTN_WLAN) == 0)
+			return (int)GPIO_G7611V2_BTN_WLAN;
+		if (gpio_get(GPIO_G7611V2_BTN_WPS) == 0)
+			return (int)GPIO_G7611V2_BTN_WPS;
+		return -1;
+	}
+#endif
 	if (gpio_get(GPIO_BTN_RESET) == 0)
-		return GPIO_BTN_RESET;
+		return (int)GPIO_BTN_RESET;
 	if (gpio_get(GPIO_BTN_WLAN) == 0)
-		return GPIO_BTN_WLAN;
+		return (int)GPIO_BTN_WLAN;
 	if (gpio_get(GPIO_BTN_LED) == 0)
-		return GPIO_BTN_LED;
-	return 0;
+		return (int)GPIO_BTN_LED;
+	return -1;
 }
 
 void gpio_set_output(uint32_t pin, int high)
@@ -383,6 +432,23 @@ void gpio_set_output(uint32_t pin, int high)
 void led_set(uint32_t pin, int on)
 {
 #ifdef SOC_ZX279133
+	if (hw_is_g7611v2()) {
+		uint32_t mapped = pin;
+		if (pin == GPIO_LED_FAULT || pin == GPIO_LED_LOS)
+			mapped = GPIO_G7611V2_LED_LOS;
+		else if (pin == GPIO_LED_POWER)
+			mapped = GPIO_G7611V2_LED_POWER;
+		else if (pin == GPIO_LED_PON)
+			mapped = GPIO_G7611V2_LED_PON;
+		else if (pin == GPIO_LED_WAN)
+			mapped = GPIO_G7611V2_LED_WAN;
+		else if (pin == GPIO_LED_WLAN)
+			mapped = GPIO_G7611V2_LED_WLAN;
+		else if (pin & 0x100U)
+			return;
+		gpio_set_output(mapped, on ? 0 : 1);
+		return;
+	}
 	if (pin & 0x100U) {
 		uint32_t bit = pin & 0xfU;
 		if (on)
@@ -870,6 +936,23 @@ int nand_write_page(uint32_t block, uint32_t page, const uint8_t *buf)
 	return 0;
 }
 
+#if defined(SOC_ZX279133) || defined(SOC_ZX279132)
+static int buf_contains_str(const void *hay, size_t hay_len, const char *needle)
+{
+	const uint8_t *h = (const uint8_t *)hay;
+	size_t nlen = bw_strlen(needle);
+	size_t i;
+
+	if (nlen == 0U || hay_len < nlen)
+		return 0;
+	for (i = 0; i <= hay_len - nlen; i++) {
+		if (bw_memcmp(h + i, needle, nlen) == 0)
+			return 1;
+	}
+	return 0;
+}
+#endif
+
 #if defined(SOC_ZX279133)
 static const struct mtd_info_entry g_mtd_table_g7615av5[11] = {
 	{ "u-boot",         0x0000000U, 0x0300000U },
@@ -895,9 +978,77 @@ int hw_is_hx5_fm1pro(void)
 	return 0;
 }
 
+int hw_is_g7611v2(void)
+{
+	static int s_is_g7611v2 = -1;
+	static uint8_t pg[NAND_PAGE_SIZE];
+	struct zxbw_state st;
+	uint32_t blk, p;
+
+	if (s_is_g7611v2 >= 0)
+		return s_is_g7611v2;
+
+	/* 1. Persisted board flag in zxbw_state */
+	if (zxbw_load_state(&st) == 0) {
+		uint8_t bf = st.reserved0 & ZXBW_BOARD_MASK;
+		if (bf == ZXBW_BOARD_G7611V2) {
+			s_is_g7611v2 = 1;
+			return s_is_g7611v2;
+		}
+		if (bf == ZXBW_BOARD_G7615AV5) {
+			s_is_g7611v2 = 0;
+			return s_is_g7611v2;
+		}
+	}
+
+	/* 2. Detect OEM kernel1 product string in ZTE firmware header at 0x01700000+0x180 */
+	for (blk = KERNEL1_START_BLK; blk < KERNEL1_START_BLK + 8U; blk++) {
+		if (nand_block_is_bad(blk))
+			continue;
+		if (nand_read_page(blk, 0, pg) == 0 &&
+		    le32_r(pg + 0) == 0x99999999U &&
+		    le32_r(pg + 4) == 0x44444444U &&
+		    le32_r(pg + 8) == 0x55555555U &&
+		    le32_r(pg + 12) == 0xaaaaaaaaU) {
+			if (buf_contains_str(pg + 0x180U, 0x40U, "G7615AV5")) {
+				s_is_g7611v2 = 0;
+				return s_is_g7611v2;
+			}
+			if (buf_contains_str(pg + 0x180U, 0x40U, "G7615V2") ||
+			    buf_contains_str(pg + 0x180U, 0x40U, "G7611V2")) {
+				s_is_g7611v2 = 1;
+				return s_is_g7611v2;
+			}
+		}
+		break;
+	}
+
+	/* 3. Fallback: scan U-Boot env for vid=81 (G7611V2) vs vid=104 (G7615AV5) */
+	for (blk = MTD1_ENV_START_BLK; blk < MTD1_ENV_START_BLK + MTD1_ENV_NR_BLKS; blk++) {
+		if (nand_block_is_bad(blk))
+			continue;
+		for (p = 0; p < 4U; p++) {
+			if (nand_read_page(blk, p, pg) != 0)
+				break;
+			if (buf_contains_str(pg, NAND_PAGE_SIZE, "vid=81")) {
+				s_is_g7611v2 = 1;
+				return s_is_g7611v2;
+			}
+			if (buf_contains_str(pg, NAND_PAGE_SIZE, "vid=104")) {
+				s_is_g7611v2 = 0;
+				return s_is_g7611v2;
+			}
+		}
+		break;
+	}
+
+	s_is_g7611v2 = 0;
+	return s_is_g7611v2;
+}
+
 const char *hw_get_model_name(void)
 {
-	return "ZXHN G7615AV5 (256MB)";
+	return hw_is_g7611v2() ? "ZXHN G7611V2 (256MB)" : "ZXHN G7615AV5 (256MB)";
 }
 
 const struct mtd_info_entry *get_mtd_table(uint32_t *count)
@@ -921,22 +1072,12 @@ static const struct mtd_info_entry g_mtd_table_g7615[11] = {
 	{ "plugin_data",    0xcb00000U, 0x3500000U },
 };
 
-static int buf_contains_str(const void *hay, size_t hay_len, const char *needle)
+int hw_is_f7610m0(void)
 {
-	const uint8_t *h = (const uint8_t *)hay;
-	size_t nlen = bw_strlen(needle);
-	size_t i;
-
-	if (nlen == 0U || hay_len < nlen)
-		return 0;
-	for (i = 0; i <= hay_len - nlen; i++) {
-		if (bw_memcmp(h + i, needle, nlen) == 0)
-			return 1;
-	}
 	return 0;
 }
 
-int hw_is_f7610m0(void)
+int hw_is_g7611v2(void)
 {
 	return 0;
 }
@@ -1090,6 +1231,11 @@ int hw_is_f7610m0(void)
 }
 
 int hw_is_hx5_fm1pro(void)
+{
+	return 0;
+}
+
+int hw_is_g7611v2(void)
 {
 	return 0;
 }

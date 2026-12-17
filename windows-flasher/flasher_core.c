@@ -641,7 +641,8 @@ static int check_oem_mtd_table(const char *out, const char **detected_model,
 
 	if (is_g7615av5) {
 		if (detected_model)
-			*detected_model = "G7615AV5";
+			*detected_model = (strstr(out, "G7611V2") || strstr(out, "vid=81")) ?
+					  "G7611V2" : "G7615AV5";
 		if (bw_asset)
 			*bw_asset = "bootweb-133.uImage";
 		return 0;

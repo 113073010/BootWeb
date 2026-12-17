@@ -49,6 +49,14 @@
 #define ZXBW_BOARD_G7615	0x30U
 #define ZXBW_BOARD_HX5_FM1PRO	0x40U
 #define ZXBW_BOARD_G7615AV5	0x50U
+#define ZXBW_BOARD_G7611V2	0x60U
+
+#ifndef PONWRT_FIRMWARE
+static int is_zx279133_board(uint8_t flag)
+{
+	return flag == ZXBW_BOARD_G7615AV5 || flag == ZXBW_BOARD_G7611V2;
+}
+#endif
 
 struct board_cfg {
 	uint8_t     board_flag;
@@ -167,6 +175,73 @@ static int detect_is_hx5_fm1pro(int m7_idx)
 	return 0;
 }
 
+static int detect_is_g7611v2(int m1_idx, int m7_idx)
+{
+	if (file_contains_str("/tmp/sysinfo/board_name", "g7611v2") ||
+	    file_contains_str("/proc/device-tree/compatible", "g7611v2") ||
+	    file_contains_str("/proc/device-tree/model", "G7611V2") ||
+	    file_contains_str("/proc/cmdline", "vid=81") ||
+	    file_contains_str("/proc/sys/kernel/hostname", "G7611V2"))
+		return 1;
+	if (file_contains_str("/tmp/sysinfo/board_name", "g7615av5") ||
+	    file_contains_str("/proc/device-tree/compatible", "g7615av5") ||
+	    file_contains_str("/proc/device-tree/model", "G7615AV5") ||
+	    file_contains_str("/proc/cmdline", "vid=104"))
+		return 0;
+
+	if (m7_idx >= 0) {
+		char dev[32];
+		int fd;
+		snprintf(dev, sizeof(dev), "/dev/mtd%d", m7_idx);
+		fd = open(dev, O_RDONLY);
+		if (fd >= 0) {
+			uint8_t buf[512];
+			ssize_t r = read(fd, buf, sizeof(buf));
+			close(fd);
+			if (r >= 0x1c0 &&
+			    buf[0] == 0x99U && buf[1] == 0x99U &&
+			    buf[4] == 0x44U && buf[5] == 0x44U) {
+				buf[0x1bf] = '\0';
+				if (strstr((const char *)(buf + 0x180), "G7615AV5") != NULL)
+					return 0;
+				if (strstr((const char *)(buf + 0x180), "G7615V2") != NULL ||
+				    strstr((const char *)(buf + 0x180), "G7611V2") != NULL)
+					return 1;
+			}
+		}
+	}
+
+	if (m1_idx >= 0) {
+		char dev[32];
+		int fd;
+		snprintf(dev, sizeof(dev), "/dev/mtd%d", m1_idx);
+		fd = open(dev, O_RDONLY);
+		if (fd >= 0) {
+			uint8_t env[8192];
+			if (lseek(fd, (off_t)MTD1_ENV_OFF_132, SEEK_SET) >= 0) {
+				ssize_t r = read(fd, env, sizeof(env));
+				if (r > 4) {
+					for (ssize_t i = 4; i < r - 1; i++) {
+						if (env[i] == 0)
+							env[i] = ' ';
+					}
+					env[r - 1] = '\0';
+					if (strstr((const char *)(env + 4), "vid=81") != NULL) {
+						close(fd);
+						return 1;
+					}
+					if (strstr((const char *)(env + 4), "vid=104") != NULL) {
+						close(fd);
+						return 0;
+					}
+				}
+			}
+			close(fd);
+		}
+	}
+	return 0;
+}
+
 static int find_mtd_info(const char *label, int *idx_out, uint32_t *size_out)
 {
 	FILE *fp = fopen("/proc/mtd", "r");
@@ -241,7 +316,8 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 	if (s1 == MTD1_SIZE_132) {
 		if (s6 == MTD6_SIZE_132 && s7 == MTD7_SIZE_G7615AV5 &&
 		    (s8 == MTD8_SIZE_G7615AV5 || s8 == MTD8_UNIFIED_SIZE_133)) {
-			cfg->board_flag = ZXBW_BOARD_G7615AV5;
+			int is_v2 = detect_is_g7611v2(m1, m7);
+			cfg->board_flag = is_v2 ? ZXBW_BOARD_G7611V2 : ZXBW_BOARD_G7615AV5;
 			cfg->mtd1_size = MTD1_SIZE_132;
 			cfg->mtd1_env_off = MTD1_ENV_OFF_132;
 			cfg->mtd6_size = MTD6_SIZE_132;
@@ -249,7 +325,10 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 			cfg->bootcmd_val =
 				"mw.l 0x8c000000 0; nand read 0x8e000000 0x1100000 0x40000; "
 				"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000; run bootcmd_orig";
-			cfg->oem_bootcmd_fallback =
+			cfg->oem_bootcmd_fallback = is_v2 ?
+				"setenv bootargs console=ttyAMA0,115200n8 patch=9ff70000 "
+				"earlyprintk=pl011,0x10d0d000 swiotlb=128 vid=81 pcie_pme=nomsi "
+				"root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M; zxboot" :
 				"setenv bootargs console=ttyAMA0,115200n8 patch=9ff70000 "
 				"earlyprintk=pl011,0x10d0d000 swiotlb=128 vid=104 pcie_pme=nomsi "
 				"root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M; zxboot";
@@ -685,7 +764,7 @@ static int update_env_block(uint8_t *env_blk, const struct board_cfg *cfg)
 	}
 	if (!has_orig && nkv < 96) {
 		snprintf(kvs[nkv].key, sizeof(kvs[nkv].key), "bootcmd_orig");
-		if (cfg->board_flag != ZXBW_BOARD_G7615AV5 &&
+		if (!is_zx279133_board(cfg->board_flag) &&
 		    cur_bootcmd && cur_bootcmd[0] && !strstr(cur_bootcmd, "0x8e000000"))
 			snprintf(kvs[nkv].val, sizeof(kvs[nkv].val), "%s", cur_bootcmd);
 		else
@@ -705,7 +784,7 @@ static int update_env_block(uint8_t *env_blk, const struct board_cfg *cfg)
 
 	for (size_t u = 0; u < sizeof(updates) / sizeof(updates[0]); u++) {
 		int found = 0;
-		if (cfg->board_flag == ZXBW_BOARD_G7615AV5 &&
+		if (is_zx279133_board(cfg->board_flag) &&
 		    (strcmp(updates[u].key, "ethact") == 0 ||
 		     strcmp(updates[u].key, "ethrotate") == 0 ||
 		     strcmp(updates[u].key, "serverip") == 0))

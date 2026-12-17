@@ -55,6 +55,18 @@
 #define GPIO_LED_WAN		SR_GPIO_PIN(10)
 #define GPIO_PHY_RST		16U	/* gpio1.0 */
 #define GPIO_CHIP201_RST	35U	/* gpio2.3 */
+
+/* G7611V2 (ZX279133) direct GPIOs (buttons/LEDs active-low) */
+#define GPIO_G7611V2_BTN_WPS	0U	/* gpio0.0 */
+#define GPIO_G7611V2_BTN_RESET	25U	/* gpio1.9 */
+#define GPIO_G7611V2_BTN_WLAN	30U	/* gpio1.14 */
+#define GPIO_G7611V2_LED_PON	14U	/* gpio0.14 */
+#define GPIO_G7611V2_LED_POWER	22U	/* gpio1.6 */
+#define GPIO_G7611V2_LED_PHONE	26U	/* gpio1.10 */
+#define GPIO_G7611V2_LED_LOS	27U	/* gpio1.11 (FAULT / LOS red LED) */
+#define GPIO_G7611V2_LED_WAN	28U	/* gpio1.12 */
+#define GPIO_G7611V2_LED_WLAN	29U	/* gpio1.13 */
+
 #define SSP0_BASE		0x14f05000UL
 #define PPS_BASE		0x18000000UL
 #define SERDES_BASE		0x16100000UL
@@ -178,6 +190,7 @@
 #define ZXBW_BOARD_G7615	0x30U
 #define ZXBW_BOARD_HX5_FM1PRO	0x40U
 #define ZXBW_BOARD_G7615AV5	0x50U
+#define ZXBW_BOARD_G7611V2	0x60U
 
 struct zxbw_state {
 	uint32_t magic;
@@ -303,6 +316,7 @@ void nand_set_restore_unlock(int allow);
 const struct mtd_info_entry *get_mtd_table(uint32_t *count);
 int hw_is_f7610m0(void);
 int hw_is_hx5_fm1pro(void);
+int hw_is_g7611v2(void);
 const char *hw_get_model_name(void);
 
 /* UBI & Flash manager (ubi_flash.c) */
