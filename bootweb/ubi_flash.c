@@ -246,11 +246,11 @@ void zxbw_get_identity(uint8_t mac[6], char sn[32])
 			bw_strlcpy(sn, ptag_sn, 32);
 		} else {
 #if defined(SOC_ZX279133)
-			bw_strlcpy(sn, hw_is_g7611v2() ? "ZTE-G7611V2" : "ZTE-G7615AV5", 32);
+			bw_strlcpy(sn, hw_is_g7611v2() ? "G7611V2" : "G7615AV5", 32);
 #elif defined(SOC_ZX279132)
-			bw_strlcpy(sn, hw_is_hx5_fm1pro() ? "ZTE-HX5-FM1Pro" : "ZTE-G7615", 32);
+			bw_strlcpy(sn, hw_is_hx5_fm1pro() ? "HX5-FM1Pro" : "G7615", 32);
 #else
-			bw_strlcpy(sn, hw_is_f7610m0() ? "ZTE-F7610M0" : "ZTE-F7610U", 32);
+			bw_strlcpy(sn, hw_is_f7610m0() ? "F7610M0" : "F7610U", 32);
 #endif
 		}
 	}
@@ -1657,7 +1657,7 @@ static int write_verified_env_block(uint32_t env_blk, uint8_t *env_buf, uint32_t
 	return (int)npages;
 }
 
-static int verify_zte_part_on_flash(uint32_t start_blk)
+static int verify_oem_part_on_flash(uint32_t start_blk)
 {
 	static uint8_t hdr_buf[2U * NAND_PAGE_SIZE];
 	uint32_t blk;
@@ -1698,7 +1698,7 @@ static int verify_zte_part_on_flash(uint32_t start_blk)
 
 static int verify_oem_k1_on_flash(void)
 {
-	return verify_zte_part_on_flash(KERNEL1_START_BLK);
+	return verify_oem_part_on_flash(KERNEL1_START_BLK);
 }
 
 int oem_k1_is_valid(void)
@@ -1717,7 +1717,7 @@ static const char *maybe_normalize_g7615_orig(const char *orig_val, uint32_t ori
 
 	*normalized = 0;
 	if (!mem_contains(orig_val, orig_len, pat) ||
-	    verify_zte_part_on_flash(MTD8_K2_START_BLK) ||
+	    verify_oem_part_on_flash(MTD8_K2_START_BLK) ||
 	    (size_t)orig_len + 1U > scratch_sz)
 		return orig_val;
 

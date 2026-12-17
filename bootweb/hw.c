@@ -104,7 +104,7 @@ uint64_t get_time_ms(void)
 	return (read_cntpct() * 1000ULL) / g_cntfrq;
 }
 
-/* ---------- UART0 (ZTE PL011 offsets) ---------- */
+/* ---------- UART0 (PL011 offsets) ---------- */
 #define UART_DR		0x04
 #define UART_FR		0x14
 #define UART_FR_TXFF	(1U << 5)
@@ -1001,7 +1001,7 @@ int hw_is_g7611v2(void)
 		}
 	}
 
-	/* 2. Detect OEM kernel1 product string in ZTE firmware header at 0x01700000+0x180 */
+	/* 2. Detect OEM kernel1 product string in OEM firmware header at 0x01700000+0x180 */
 	for (blk = KERNEL1_START_BLK; blk < KERNEL1_START_BLK + 8U; blk++) {
 		if (nand_block_is_bad(blk))
 			continue;
@@ -1092,7 +1092,7 @@ int hw_is_hx5_fm1pro(void)
 	if (s_is_hx5 >= 0)
 		return s_is_hx5;
 
-	/* 1. Detect OEM kernel1 product string in ZTE firmware header at 0x01700000+0x180 */
+	/* 1. Detect OEM kernel1 product string in OEM firmware header at 0x01700000+0x180 */
 	for (blk = KERNEL1_START_BLK; blk < KERNEL1_START_BLK + 8U; blk++) {
 		if (nand_block_is_bad(blk))
 			continue;
@@ -1198,7 +1198,7 @@ int hw_is_f7610m0(void)
 	if (s_is_m0 >= 0)
 		return s_is_m0;
 
-	/* Detect OEM kernel1 partition size in ZTE firmware header at 0x00680000 */
+	/* Detect OEM kernel1 partition size in OEM firmware header at 0x00680000 */
 	for (blk = 52U; blk < 60U; blk++) {
 		if (nand_block_is_bad(blk))
 			continue;

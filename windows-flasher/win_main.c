@@ -176,7 +176,7 @@ static void start_action(enum worker_action act)
 	if (act == ACT_INSTALL) {
 		if (MessageBoxW(
 			g_hwnd,
-			L"确认将网页版 U-Boot (ZTE-BootWeb) 刷入当前设备吗？\n\n"
+			L"确认将网页版 U-Boot (BootWeb) 刷入当前设备吗？\n\n"
 			L"• 仅写入空闲分区 mtd6 并配置 U-Boot 引导项，原厂分区与 U-Boot 代码主体保持不动。\n"
 			L"• 本工具不直接刷写系统固件；刷入完成后约 20~25 秒自动进入 BootWeb 网页台。\n"
 			L"• 届时可在浏览器中自行选择 OpenWrt 固件上传刷入，刷写期间切勿断电。",
@@ -245,7 +245,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 					 GetModuleHandleW(NULL), NULL);
 		SendMessageW(g_hLog, WM_SETFONT, (WPARAM)g_hFont, TRUE);
 
-		append_log_w(L"欢迎使用 ZTE-BootWeb 一键刷机工具");
+		append_log_w(L"欢迎使用 BootWeb 一键刷机工具");
 		append_log_w(L"说明：本工具仅免拆刷入网页版 U-Boot (BootWeb)，刷完自动打开恢复页面，请在该页面自行上传 OpenWrt 固件。");
 		append_log_w(L"支持型号如下：（更多机型添加中）");
 		append_log_w(L"ZX279131 : F7610 / F7610U / F4610U / F7610M0");
@@ -342,11 +342,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR lpCmd, int nShow)
 	wc.hInstance = hInst;
 	wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
 	wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
-	wc.lpszClassName = L"ZTEBootWebFlasherClass";
+	wc.lpszClassName = L"BootWebFlasherClass";
 	RegisterClassExW(&wc);
 
 	AdjustWindowRectEx(&rc, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE, 0);
-	CreateWindowExW(0, wc.lpszClassName, L"ZTE-BootWeb 网页版 U-Boot 刷机工具 v2.0",
+	CreateWindowExW(0, wc.lpszClassName, L"BootWeb 网页版 U-Boot 刷机工具 v2.0",
 			WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE,
 			CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top,
 			NULL, NULL, hInst, NULL);

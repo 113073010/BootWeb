@@ -1,6 +1,6 @@
-# ZTE-BootWeb — 网页版 U-Boot 恢复台
+# BootWeb — 网页版 U-Boot 恢复台
 
-**ZTE-BootWeb** 是专为 **`ZX279131`（ZTE F7610 / F7610U / F4610U / F7610M0）**、**`ZX279132`（ZTE G7615 / HX5-FM1Pro）** 与 **`ZX279133`（ZTE G7615AV5 / G7611V2）** 编写的**免拆机、裸机运行**极简引导器与 Web 恢复控制台（类 Breed / 网页不死 U-Boot 体验），以及配套的 Windows / Linux 自动识别免拆安装工具（256 MiB SPI-NAND）。
+**BootWeb** 是专为 **`ZX279131`（F7610 / F7610U / F4610U / F7610M0）**、**`ZX279132`（G7615 / HX5-FM1Pro）** 与 **`ZX279133`（G7615AV5 / G7611V2）** 编写的**免拆机、裸机运行**极简引导器与 Web 恢复控制台（类 Breed / 网页不死 U-Boot 体验），以及配套的 Windows / Linux 自动识别免拆安装工具（256 MiB SPI-NAND）。
 
 > 相关固件源码仓库：https://github.com/czghzh/openwrt
 
@@ -10,11 +10,11 @@
 
 ### 1. Windows 一键刷机工具
 
-![ZTE-BootWeb Windows 一键刷机工具](docs/windows-flasher-ui.png)
+![BootWeb Windows 一键刷机工具](docs/windows-flasher-ui.png)
 
-### 2. ZTE BootWeb 网页恢复台
+### 2. BootWeb 网页恢复台
 
-![ZTE BootWeb 恢复台](docs/bootweb-ui.jpg)
+![BootWeb 恢复台](docs/bootweb-ui.jpg)
 
 ---
 
@@ -38,10 +38,10 @@
 ## 目录结构
 
 ```text
-ZTE-BootWeb/
+BootWeb/
 ├── Makefile                    # 顶层一键构建与打包入口
 ├── docs/
-│   ├── bootweb-ui.jpg          # ZTE BootWeb 网页恢复台实拍截图
+│   ├── bootweb-ui.jpg          # BootWeb 网页恢复台实拍截图
 │   └── windows-flasher-ui.png  # Windows 一键刷机工具界面截图
 ├── bootweb/                    # AArch64 裸机恢复控制台与控制工具源码
 │   ├── start.S                 # 入口上下文保存、栈切换、BSS 清零、Cache/Timer 汇编原语
@@ -57,14 +57,14 @@ ZTE-BootWeb/
 │   ├── install_from_telnet.py  # Linux 下通过原厂 Telnet 免拆安装与分区备份脚本
 │   └── ctl/
 │       ├── zx_bootweb_ctl.c    # 设备端管理与安装工具（支持 OEM 与 OpenWrt）
-│       └── zte-boot            # OpenWrt 系统内快捷命令封装脚本
+│       └── zx-boot             # OpenWrt 系统内快捷命令封装脚本
 └── windows-flasher/            # Windows / Linux 免拆高速推送安装器源码
     ├── zx_recv.c               # 注入至设备内存的零依赖 AArch64 TCP 文件接收器
     ├── flasher_core.c / .h     # 核心安装流程（出站 TCP 推包，规避 Windows 防火墙入站拦截）
     ├── win_main.c              # Windows 原生 Win32 GUI 客户端源码
     ├── linux_cli.c             # Linux 命令行安装客户端源码
     ├── gen_embed.py            # 将 bootweb.uImage / bootweb-g7615.uImage / bootweb-133.uImage / zx_bootweb_ctl / zx_recv 打包内嵌为 C 头文件
-    ├── flash-zte-bootweb.ps1   # Windows 纯 PowerShell 备选安装脚本
+    ├── flash-bootweb.ps1       # Windows 纯 PowerShell 备选安装脚本
     ├── 一键刷机.bat            # Windows 一键启动脚本批处理
     └── 使用说明.txt            # 打包随附的用户中文说明
 ```
@@ -83,8 +83,8 @@ ZTE-BootWeb/
 
 #### 方式 A：Windows 一键刷机工具（推荐）
 
-从源码编出的发布压缩包 `dist/ZTE-BootWeb-Windows刷机工具.zip` 解压后：
-- **图形界面**：双击 `ZTE-BootWeb刷机工具.exe`，确认 IP/账号后点击 **「一键刷入 BootWeb 引导」**。
+从源码编出的发布压缩包 `dist/BootWeb-Windows刷机工具.zip` 解压后：
+- **图形界面**：双击 `BootWeb刷机工具.exe`，确认 IP/账号后点击 **「一键刷入 BootWeb 引导」**。
 - **脚本备选**（若安全软件拦截未签名 `.exe`）：双击 **`一键刷机.bat`** 按提示回车执行。
 
 安装完成后设备会自动重启，约 **20~25 秒**后进入 BootWeb 恢复台（`http://192.168.1.1/`）。
@@ -123,7 +123,7 @@ python3 bootweb/install_from_telnet.py --host 192.168.1.1
 - **命令行方式**：
   在 OpenWrt SSH / 串口中执行：
   ```sh
-  zte-boot bootweb && reboot
+  zx-boot bootweb && reboot
   ```
 
 ---
@@ -179,7 +179,7 @@ make dist
 - `dist/bootweb.uImage` —— `ZX279131`（F7610 / F7610U / F4610U / F7610M0）BootWeb 裸机镜像（可用于网页自升级或命令行更新）
 - `dist/bootweb-g7615.uImage` —— `ZX279132`（G7615 / HX5-FM1Pro）专用 BootWeb 裸机镜像
 - `dist/bootweb-133.uImage` —— `ZX279133`（G7615AV5 / G7611V2）专用 BootWeb 裸机镜像
-- `dist/ZTE-BootWeb-Windows刷机工具.zip` —— Windows 一键刷机工具完整发布包（已内嵌三平台镜像并自动识别机型）
+- `dist/BootWeb-Windows刷机工具.zip` —— Windows 一键刷机工具完整发布包（已内嵌三平台镜像并自动识别机型）
 - `dist/zx_bootweb_ctl` —— 设备端管理工具（静态链接，同时兼容原厂内核与 OpenWrt）
 - `dist/zx_bootweb_ctl_ponwrt` —— OpenWrt 系统精简版管理工具
 

@@ -714,7 +714,7 @@ int flasher_check_status(const struct flasher_config *cfg,
 		} else {
 			emit_log(cb, "检测到 %s:22 开放（当前可能运行在 OpenWrt 系统）", cfg->host);
 		}
-		emit_log(cb, "提示：如需进入 BootWeb，可在 OpenWrt SSH 中执行 zte-boot bootweb && reboot，或按住 WiFi/LED 键插电。");
+		emit_log(cb, "提示：如需进入 BootWeb，可在 OpenWrt SSH 中执行 zx-boot bootweb && reboot，或按住 WiFi/LED 键插电。");
 		if (out_state)
 			*out_state = FLASHER_STATE_PONWRT;
 		return 0;
@@ -735,7 +735,7 @@ int flasher_check_status(const struct flasher_config *cfg,
 	if (tn_exec(&tn, "uname -a; cat /proc/cmdline 2>/dev/null; cat /proc/mtd", 8000, out, sizeof(out), &rc, NULL, NULL) == 0) {
 		const char *model = NULL;
 		if (check_oem_mtd_table(out, &model, NULL) == 0) {
-			emit_log(cb, "原厂分区校验: 识别为 ZTE %s（u-boot / mtd6 / kernel1 / kernel2 正常）", model);
+			emit_log(cb, "原厂分区校验: 识别为 %s（u-boot / mtd6 / kernel1 / kernel2 正常）", model);
 		} else {
 			emit_log(cb, "原厂分区校验: 与已知适配机型分区布局不符!\n%s", out);
 		}

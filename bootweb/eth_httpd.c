@@ -577,7 +577,7 @@ static void zx_eth_hw_init(const uint8_t mac[6])
 			       (efuse_mode == 1U || efuse_mode == 2U) ? 0x1cU : 0x18U);
 		mdio_write_reg(g_phy_addr[i], 0x18, 0x0005U);
 		mdio_read_reg(g_phy_addr[i], 0x19);
-		/* Clear MII BMCR_PDOWN (0x0800) set by ZTE U-Boot do_bootzpon and restart autoneg */
+		/* Clear MII BMCR_PDOWN (0x0800) set by OEM U-Boot do_bootzpon and restart autoneg */
 		bmcr = mdio_read_reg(g_phy_addr[i], 0x00);
 		if (bmcr >= 0)
 			mdio_write_reg(g_phy_addr[i], 0x00,

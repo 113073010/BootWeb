@@ -30,7 +30,7 @@ int bootweb_main(int argc, char *const argv[])
 
 	gpio_init();
 
-	bprintf("\n[BootWeb] ZTE %s BootWeb %s (NAND ID=%02x %02x %02x)\n",
+	bprintf("\n[BootWeb] %s BootWeb %s (NAND ID=%02x %02x %02x)\n",
 		hw_get_model_name(), BOOTWEB_VERSION, nand_id[0], nand_id[1], nand_id[2]);
 
 	if (!ram_force_web && uboot_env_ensure_order() > 0)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Toolless BootWeb + PonWrt Telnet installer for ZTE F7610U / F4610U / F7610M0 / G7615 / HX5-FM1Pro / G7615AV5 / G7611V2.
+Toolless BootWeb + PonWrt Telnet installer for F7610U / F4610U / F7610M0 / G7615 / HX5-FM1Pro / G7615AV5 / G7611V2.
 Connects to OEM Telnet (default 192.168.1.1:23), backs up critical OEM
 partitions, optionally flashes factory-ubi.bin (F7610U only), installs
 BootWeb into mtd6, and sets the protected U-Boot env in mtd1+0xA0000.

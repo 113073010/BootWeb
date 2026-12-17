@@ -5,7 +5,7 @@
 static const char BOOTWEB_HTML[] =
 "<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
 "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-"<title>ZTE BootWeb 恢复台</title>"
+"<title>BootWeb 恢复台</title>"
 "<style>"
 "*{box-sizing:border-box}body{margin:0;padding:18px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f172a;color:#e2e8f0;line-height:1.5}"
 ".wrap{max-width:820px;margin:0 auto}.hdr{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #334155}"
@@ -40,11 +40,11 @@ static const char BOOTWEB_HTML[] =
 ".rst-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid #334155}"
 "</style></head><body><div class='wrap'>"
 #if defined(SOC_ZX279133)
-"<div class='hdr'><h1>ZTE BootWeb 恢复台</h1><span class='badge'>ZX279133 | 192.168.1.1</span></div>"
+"<div class='hdr'><h1>BootWeb 恢复台</h1><span class='badge'>ZX279133 | 192.168.1.1</span></div>"
 #elif defined(SOC_ZX279132)
-"<div class='hdr'><h1>ZTE BootWeb 恢复台</h1><span class='badge'>ZX279132 | 192.168.1.1</span></div>"
+"<div class='hdr'><h1>BootWeb 恢复台</h1><span class='badge'>ZX279132 | 192.168.1.1</span></div>"
 #else
-"<div class='hdr'><h1>ZTE BootWeb 恢复台</h1><span class='badge'>ZX279131 | 192.168.1.1</span></div>"
+"<div class='hdr'><h1>BootWeb 恢复台</h1><span class='badge'>ZX279131 | 192.168.1.1</span></div>"
 #endif
 "<div class='grid' id='info'><div class='kv'><div class='k'>状态</div><div class='v'>正在读取...</div></div></div>"
 "<div class='card'><div class='card-hd'><h2>刷入 OpenWrt</h2><span class='sub'>支持 sysupgrade / factory-ubi 固件上传写入</span></div>"

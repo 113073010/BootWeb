@@ -1,4 +1,4 @@
-﻿# ZTE-BootWeb 网页版 U-Boot 一键刷机脚本（Windows PowerShell 版，免串口/免防火墙入站拦截）
+﻿# BootWeb 网页版 U-Boot 一键刷机脚本（Windows PowerShell 版，免串口/免防火墙入站拦截）
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -253,7 +253,7 @@ function Wait-BootWebReady([string]$HostIp) {
 }
 
 Write-Host "==============================================================" -ForegroundColor Cyan
-Write-Host "  ZTE-BootWeb 网页版 U-Boot 一键刷机脚本" -ForegroundColor Cyan
+Write-Host "  BootWeb 网页版 U-Boot 一键刷机脚本" -ForegroundColor Cyan
 Write-Host "==============================================================" -ForegroundColor Cyan
 
 $HostIp = Read-Host "设备 IP (直接回车默认 192.168.1.1)"
@@ -277,7 +277,7 @@ if ($Choice -eq "2") {
     }
     if (Test-PonWrtUp $HostIp) {
         Write-Host "`n[状态] 设备当前已运行在 OpenWrt 系统 (http://$HostIp/)" -ForegroundColor Green
-        Write-Host "提示：如需进入 BootWeb，可在 SSH 中执行 zte-boot bootweb && reboot，或按住 WiFi/LED 键插电。"
+        Write-Host "提示：如需进入 BootWeb，可在 SSH 中执行 zx-boot bootweb && reboot，或按住 WiFi/LED 键插电。"
         exit 0
     }
     $tn = [TelnetClient]::new($HostIp, 23)

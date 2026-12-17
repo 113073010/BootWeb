@@ -999,7 +999,7 @@ static int verify_oem_kernel1_intact(void)
 		return 0;
 
 	/*
-	 * When OEM boots from kernel2 (Index 1), ZTE U-Boot sets version2states=0x8f
+	 * When OEM boots from kernel2 (Index 1), OEM U-Boot sets version2states=0x8f
 	 * and leaves version1states=0x83 (magic/header valid, active payload CRC bits
 	 * 0x0c only populated for the booted slot). Reject 0x83 without checking mtd7
 	 * only if header/CRC on flash actually fails.
@@ -1061,7 +1061,7 @@ static int verify_oem_kernel1_intact(void)
 		return -1;
 	}
 
-	printf("[OK] Verified OEM kernel1 (/dev/mtd%d) ZTE header & CRC32 intact (version1states=0x%x).\n",
+	printf("[OK] Verified OEM kernel1 (/dev/mtd%d) header & CRC32 intact (version1states=0x%x).\n",
 	       m7, v1);
 	return 0;
 }
