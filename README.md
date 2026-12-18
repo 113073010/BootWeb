@@ -58,15 +58,20 @@ BootWeb/
 │   └── ctl/
 │       ├── zx_bootweb_ctl.c    # 设备端管理与安装工具（支持 OEM 与 OpenWrt）
 │       └── zx-boot             # OpenWrt 系统内快捷命令封装脚本
-└── windows-flasher/            # Windows / Linux 免拆高速推送安装器源码
-    ├── zx_recv.c               # 注入至设备内存的零依赖 AArch64 TCP 文件接收器
-    ├── flasher_core.c / .h     # 核心安装流程（出站 TCP 推包，规避 Windows 防火墙入站拦截）
-    ├── win_main.c              # Windows 原生 Win32 GUI 客户端源码
-    ├── linux_cli.c             # Linux 命令行安装客户端源码
-    ├── gen_embed.py            # 将 bootweb.uImage / bootweb-g7615.uImage / bootweb-133.uImage / zx_bootweb_ctl / zx_recv 打包内嵌为 C 头文件
-    ├── flash-bootweb.ps1       # Windows 纯 PowerShell 备选安装脚本
-    ├── 一键刷机.bat            # Windows 一键启动脚本批处理
-    └── 使用说明.txt            # 打包随附的用户中文说明
+├── windows-flasher/            # Windows / Linux 免拆高速推送安装器源码
+│   ├── zx_recv.c               # 注入至设备内存的零依赖 AArch64 TCP 文件接收器
+│   ├── flasher_core.c / .h     # 核心安装流程（出站 TCP 推包，规避 Windows 防火墙入站拦截）
+│   ├── win_main.c              # Windows 原生 Win32 GUI 客户端源码
+│   ├── linux_cli.c             # Linux 命令行安装客户端源码
+│   ├── gen_embed.py            # 将 bootweb.uImage / bootweb-g7615.uImage / bootweb-133.uImage / zx_bootweb_ctl / zx_recv 打包内嵌为 C 头文件
+│   ├── flash-bootweb.ps1       # Windows 纯 PowerShell 备选安装脚本
+│   ├── 一键刷机.bat            # Windows 一键启动脚本批处理
+│   └── 使用说明.txt            # 打包随附的用户中文说明
+└── macos-flasher/              # macOS 免拆高速推送安装器源码（Cocoa GUI + 命令行客户端）
+    ├── mac_main.m              # macOS 原生 Cocoa GUI 客户端源码
+    ├── macos_cli.c             # macOS 命令行安装客户端源码
+    ├── Info.plist              # App 包配置
+    └── Makefile                # 编译与打包入口（复用 ../windows-flasher/flasher_core.c 与 gen_embed.py）
 ```
 
 ---
@@ -99,7 +104,23 @@ python3 bootweb/install_from_telnet.py --host 192.168.1.1
 
 常用可选参数：`--port 23`、`--user root`、`--password Zte521`、`--skip-backup`、`--ubi <factory-ubi.bin>`、`--no-reboot`。
 
+#### 方式 C：macOS 一键刷机工具
+
+先编译生成产物（见下文编译章节），得到 `dist/BootWeb刷机工具.app` 与 `dist/macos-flasher-cli`：
+
+- **图形界面**：双击 `BootWeb刷机工具.app`，确认 IP/账号后点击 **「一键刷入 BootWeb 引导」**，完成后可在弹出对话框中直接在浏览器打开 `http://<设备 IP>/` 刷入固件。
+- **命令行**：
+  ```bash
+  ./macos-flasher-cli status 192.168.1.1 23          # 探测设备状态
+  ./macos-flasher-cli install 192.168.1.1 23          # 一键刷入 BootWeb 引导
+  ./macos-flasher-cli bootweb 192.168.1.1 23          # 原厂重启进入 BootWeb
+  ./macos-flasher-cli verify-upload 192.168.1.1 23    # 仅传输 CRC32 校验，不改动 Flash
+  ```
+
+> macOS 打包需要 `zx_recv`（路由器端 AArch64 裸机接收器）的交叉编译工具链（`aarch64-linux-gnu-gcc` 或 OpenWrt `staging_dir`）。若未安装交叉工具链，可先编译出 `bootweb` 产物并手动准备 `embedded_payloads.h`，或仅在 Linux/Windows 机上打包再将 `.app` 拷贝到 macOS 使用。
+
 ---
+
 
 ### 第二步：在 BootWeb 网页刷入系统固件
 
@@ -166,6 +187,7 @@ python3 bootweb/install_from_telnet.py --host 192.168.1.1
 sudo apt update
 sudo apt install -y build-essential python3 gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64
 ```
+在 macOS 上构建只需系统自带的 `clang`（用于 GUI/CLI 主机工具）；`zx_recv` 路由器端裸机接收器同样需要 `aarch64-linux-gnu-gcc`（或 OpenWrt `staging_dir`）。未安装交叉工具链时，`make` 会在生成 `zx_recv`/`embedded_payloads.h` 处报错，可先在有交叉工具链的机器上打包，再将产物拷贝到 macOS 使用。
 
 ### 一键编译与打包
 
@@ -180,6 +202,7 @@ make dist
 - `dist/bootweb-g7615.uImage` —— `ZX279132`（G7615 / HX5-FM1Pro）专用 BootWeb 裸机镜像
 - `dist/bootweb-133.uImage` —— `ZX279133`（G7615AV5 / G7611V2）专用 BootWeb 裸机镜像
 - `dist/BootWeb-Windows刷机工具.zip` —— Windows 一键刷机工具完整发布包（已内嵌三平台镜像并自动识别机型）
+- `dist/BootWeb-macOS刷机工具.zip` —— macOS 一键刷机工具完整发布包（含 `BootWeb刷机工具.app` 与 `macos-flasher-cli`）
 - `dist/zx_bootweb_ctl` —— 设备端管理工具（静态链接，同时兼容原厂内核与 OpenWrt）
 - `dist/zx_bootweb_ctl_ponwrt` —— OpenWrt 系统精简版管理工具
 
