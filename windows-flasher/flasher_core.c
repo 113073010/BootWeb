@@ -378,9 +378,9 @@ static int tn_exec(struct telnet_conn *tn, const char *cmd, int timeout_ms,
 				}
 			}
 			if (hit) {
-				char *after_done = hit + strlen(expect_pat);
-				if (strpbrk(after_done, "\r\n") != NULL)
-					break;
+				/* __DONE_ 标记已出现，表示命令已执行完毕，立即退出，
+				 * 不再等待后续换行，避免部分设备输出格式差异导致空转超时 */
+				break;
 			}
 		}
 		int rem_ms = (int)((deadline - time(NULL)) * 1000);
@@ -698,6 +698,15 @@ static int probe_http_ponwrt(const char *host)
 		 strstr(resp, "PonWrt") != NULL)) ? 1 : 0;
 }
 
+/* tn_exec 行输出回调：把设备返回的每一行通过 cb->log 发出，
+ * 避免长时间无日志让用户误以为检测卡住 */
+static void tn_exec_log_cb(void *ctx, const char *line)
+{
+	const struct flasher_callbacks *cb = (const struct flasher_callbacks *)ctx;
+	if (cb && cb->log && line && line[0])
+		cb->log(cb->ctx, line);
+}
+
 int flasher_check_status(const struct flasher_config *cfg,
 			 const struct flasher_callbacks *cb,
 			 int *out_state)
@@ -744,7 +753,7 @@ int flasher_check_status(const struct flasher_config *cfg,
 		return -1;
 
 	emit_log(cb, "已登录原厂系统 Telnet，正在检查内核与分区表...");
-	if (tn_exec(&tn, "uname -a; cat /proc/cmdline 2>/dev/null; cat /proc/mtd", 8000, out, sizeof(out), &rc, NULL, NULL) == 0) {
+	if (tn_exec(&tn, "uname -a; cat /proc/cmdline 2>/dev/null; cat /proc/mtd", 8000, out, sizeof(out), &rc, tn_exec_log_cb, (void *)cb) == 0) {
 		const char *model = NULL;
 		if (check_oem_mtd_table(out, &model, NULL) == 0) {
 			emit_log(cb, "原厂分区校验: 识别为 %s（u-boot / mtd6 / kernel1 / kernel2 正常）", model);
