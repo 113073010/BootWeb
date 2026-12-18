@@ -713,7 +713,7 @@ int flasher_check_status(const struct flasher_config *cfg,
 {
 	sock_t s22, s23;
 	struct telnet_conn tn;
-	char out[4096];
+	char out[16384];
 	int rc = 0;
 
 	if (out_state)
@@ -758,7 +758,12 @@ int flasher_check_status(const struct flasher_config *cfg,
 		if (check_oem_mtd_table(out, &model, NULL) == 0) {
 			emit_log(cb, "原厂分区校验: 识别为 %s（u-boot / mtd6 / kernel1 / kernel2 正常）", model);
 		} else {
-			emit_log(cb, "原厂分区校验: 与已知适配机型分区布局不符!\n%s", out);
+			/* 只打印前 300 字节，避免 HTML 页面污染日志 */
+			char head[320];
+			size_t n = strnlen(out, sizeof(head) - 1);
+			memcpy(head, out, n);
+			head[n] = '\0';
+			emit_log(cb, "原厂分区校验: 与已知适配机型分区布局不符!\n%.300s", head);
 		}
 	}
 	tn_close(&tn);
@@ -794,7 +799,7 @@ int flasher_install_bootweb(const struct flasher_config *cfg,
 	const char *bw_name = "bootweb.uImage";
 	const char *embed_names[2];
 	struct telnet_conn tn;
-	char out[8192];
+	char out[16384];
 	char cmd[256];
 	int rc = -1, i;
 
