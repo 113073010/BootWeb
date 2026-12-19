@@ -44,6 +44,14 @@ BACKUP_G7615 = [
     (5, "usercfg"),
     (6, "middle"),
 ]
+BACKUP_G7615_CT = [
+    (1, "u-boot"),
+    (2, "others"),
+    (3, "parameter-tags"),
+    (4, "wlan"),
+    (5, "usercfg"),
+    (8, "dbus"),
+]
 
 
 def detect_oem_layout(mtd_txt: str) -> tuple[str, list[tuple[int, str]]]:
@@ -66,12 +74,24 @@ def detect_oem_layout(mtd_txt: str) -> tuple[str, list[tuple[int, str]]]:
         return "F7610M0", BACKUP_F7610M0
 
     if (parts.get(1) == (0x00300000, 0x20000, "u-boot")
+            and parts.get(8) == (0x00200000, 0x20000, "dbus")
+            and parts.get(9) == (0x03000000, 0x20000, "kernel1")
+            and parts.get(10) == (0x03000000, 0x20000, "kernel2")):
+        return "G7615-CT", BACKUP_G7615_CT
+
+    if (parts.get(1) == (0x00300000, 0x20000, "u-boot")
             and parts.get(6) == (0x00600000, 0x20000, "middle")
             and parts.get(7) == (0x03000000, 0x20000, "kernel1")
             and parts.get(8) == (0x03000000, 0x20000, "kernel2")):
         if "G7611V2" in mtd_txt or "vid=81" in mtd_txt:
             return "G7611V2", BACKUP_G7615
         return "G7615AV5", BACKUP_G7615
+
+    if (parts.get(1) == (0x00300000, 0x20000, "u-boot")
+            and parts.get(8) == (0x00200000, 0x20000, "dbus")
+            and parts.get(9) == (0x03000000, 0x20000, "kernel1")
+            and parts.get(10) == (0x03000000, 0x20000, "kernel2")):
+        return "G7615-CT", BACKUP_G7615_CT
 
     if (parts.get(1) == (0x00300000, 0x20000, "u-boot")
             and parts.get(6) == (0x00600000, 0x20000, "middle")
@@ -395,14 +415,14 @@ def main() -> int:
         if rc != 0:
             raise RuntimeError(f"Failed reading /proc/mtd:\n{mtd_txt}")
         model, backup_list = detect_oem_layout(mtd_txt)
-        if model in ("F7610M0", "G7615", "HX5-FM1Pro", "G7615AV5", "G7611V2") and ubi_data is not None:
+        if model in ("F7610M0", "G7615", "G7615-CT", "HX5-FM1Pro", "G7615AV5", "G7611V2") and ubi_data is not None:
             raise RuntimeError(
                 f"{model} OEM mtd8 is smaller than unified UBI partition. "
                 "Please install BootWeb without --ubi, then use BootWeb Web UI ('重建 UBI') to flash PonWrt."
             )
         if model in ("G7615AV5", "G7611V2"):
             bw_name = "bootweb-133.uImage"
-        elif model in ("G7615", "HX5-FM1Pro"):
+        elif model in ("G7615", "G7615-CT", "HX5-FM1Pro"):
             bw_name = "bootweb-g7615.uImage"
         else:
             bw_name = "bootweb.uImage"
@@ -431,8 +451,8 @@ def main() -> int:
                 blob = pull_mtd_partition(tn, args.host, idx, dst)
                 print(f"  [OK] mtd{idx} ({name}): {len(blob)} B, CRC32={zlib.crc32(blob)&0xFFFFFFFF:08x}")
                 if idx == 1:
-                    exp_sz = 0x300000 if model in ("G7615", "HX5-FM1Pro", "G7615AV5", "G7611V2") else 0xE0000
-                    code_sz = 0x280000 if model in ("G7615", "HX5-FM1Pro", "G7615AV5", "G7611V2") else 0xA0000
+                    exp_sz = 0x300000 if model in ("G7615", "G7615-CT", "HX5-FM1Pro", "G7615AV5", "G7611V2") else 0xE0000
+                    code_sz = 0x280000 if model in ("G7615", "G7615-CT", "HX5-FM1Pro", "G7615AV5", "G7611V2") else 0xA0000
                     code_part = blob[:code_sz]
                     if len(blob) != exp_sz or code_part.count(0xFF) == len(code_part):
                         raise RuntimeError("mtd1 backup looks invalid/erased!")
@@ -452,8 +472,9 @@ def main() -> int:
         else:
             print("[4/6] Skipping mtd8 flash.")
 
-        env_off = "0x280000" if model in ("G7615", "HX5-FM1Pro", "G7615AV5", "G7611V2") else "0xA0000"
-        print(f"[5/6] Installing BootWeb to mtd6 and configuring mtd1+{env_off} env ...")
+        env_off = "0x280000" if model in ("G7615", "G7615-CT", "HX5-FM1Pro", "G7615AV5", "G7611V2") else "0xA0000"
+        bw_part_lbl = "mtd8 (dbus)" if model == "G7615-CT" else "mtd6"
+        print(f"[5/6] Installing BootWeb to {bw_part_lbl} and configuring mtd1+{env_off} env ...")
         rc, out = tn.exec_cmd(f"/tmp/zx_bootweb_ctl install /tmp/{bw_name}", timeout=30.0)
         if rc != 0:
             raise RuntimeError(f"zx_bootweb_ctl install failed (rc={rc}):\n{out}")
@@ -468,7 +489,7 @@ def main() -> int:
             expect_mode = "boot_mode: bootweb"
 
         rc, st_out = tn.exec_cmd("/tmp/zx_bootweb_ctl status", timeout=8.0)
-        if rc != 0 or expect_mode not in st_out or "bootweb: installed (mtd6)" not in st_out:
+        if rc != 0 or expect_mode not in st_out or not re.search(r"bootweb: installed \(mtd\d+\)", st_out):
             raise RuntimeError(f"Post-install status check failed:\n{st_out}")
         print("[OK] zx_bootweb_ctl status:\n" + st_out.strip())
 

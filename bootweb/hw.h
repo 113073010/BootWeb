@@ -13,7 +13,7 @@
 
 #define UPLOAD_BUF_ADDR		0x90000000UL
 #define UPLOAD_MAX_SIZE		(96UL * 1024 * 1024)
-#define RESTORE_MAX_SIZE	(100UL * 1024 * 1024)
+#define RESTORE_MAX_SIZE	(112UL * 1024 * 1024)
 #define SYNTH_UBI_ADDR		0x96000000UL
 #define SYNTH_UBI_MAX_SIZE	(108UL * 1024 * 1024)
 
@@ -125,6 +125,7 @@
 
 #define UBI_PART_START_BLK	568U	/* 0x04700000 */
 #define UBI_PART_NR_BLKS	1480U	/* 0x0b900000 = 185 MiB (blocks 568..2047) */
+#define UBI_PART_MAX_BLKS	UBI_PART_NR_BLKS
 #elif defined(SOC_ZX279132)
 #define BOOTWEB_IH_NAME		"G7615 BootWeb"
 #define BOOTWEB_IH_NAME_LEN	13U
@@ -135,19 +136,20 @@
 #define MTD1_ENV_NR_BLKS	4U	/* block 20 + bad-block spares 21..23 */
 
 #define MTD3_PTAG_START_BLK	40U	/* 0x00500000 */
-#define MTD3_PTAG_NR_BLKS	16U	/* 0x00200000 */
+#define MTD3_PTAG_NR_BLKS	(hw_is_g7615_ct() ? 32U : 16U)	/* CT: 4 MiB, CMCC/HX5: 2 MiB */
 
-#define MTD6_MW_START_BLK	136U	/* 0x01100000 */
-#define MTD6_MW_NR_BLKS		48U	/* 0x00600000 = 6 MiB */
+#define MTD6_MW_START_BLK	(hw_is_g7615_ct() ? 168U : 136U)	/* CT dbus: 0x01500000, CMCC/HX5 middle: 0x01100000 */
+#define MTD6_MW_NR_BLKS		(hw_is_g7615_ct() ? 16U : 48U)	/* CT: 2 MiB, CMCC/HX5: 6 MiB */
 
 #define KERNEL1_START_BLK	184U	/* 0x01700000 */
-#define FIRST_RESTORABLE_MTD_IDX 7U	/* kernel2..plugin_data in g_mtd_table_g7615 */
+#define FIRST_RESTORABLE_MTD_IDX 7U	/* kernel2..plugin_data in g_mtd_table_g7615 / g_mtd_table_g7615_ct */
 
-#define MTD8_K2_START_BLK	504U	/* 0x03f00000 */
-#define MTD8_K2_NR_BLKS		320U	/* 0x02800000 = 40 MiB */
+#define MTD8_K2_START_BLK	(hw_is_g7615_ct() ? 568U : 504U)	/* CT: 0x04700000, CMCC/HX5: 0x03f00000 */
+#define MTD8_K2_NR_BLKS		(hw_is_g7615_ct() ? 384U : 320U)	/* CT: 48 MiB, CMCC/HX5: 40 MiB */
 
-#define UBI_PART_START_BLK	504U	/* 0x03f00000 */
-#define UBI_PART_NR_BLKS	1544U	/* 0x0c100000 = 193 MiB (blocks 504..2047) */
+#define UBI_PART_START_BLK	(hw_is_g7615_ct() ? 568U : 504U)	/* CT: 0x04700000, CMCC/HX5: 0x03f00000 */
+#define UBI_PART_NR_BLKS	(hw_is_g7615_ct() ? 1480U : 1544U)	/* CT: 185 MiB, CMCC/HX5: 193 MiB */
+#define UBI_PART_MAX_BLKS	1544U
 #else
 #define BOOTWEB_IH_NAME		"F7610U BootWeb"
 #define BOOTWEB_IH_NAME_LEN	14U
@@ -171,6 +173,7 @@
 
 #define UBI_PART_START_BLK	436U	/* 0x03680000 */
 #define UBI_PART_NR_BLKS	1612U	/* 0x0c980000 = 201.5 MiB (blocks 436..2047) */
+#define UBI_PART_MAX_BLKS	UBI_PART_NR_BLKS
 #endif
 #define UBI_DEFAULT_SEQ		0x5a584257U
 
@@ -184,13 +187,14 @@
 #define ZXBW_MODE_OEM_ONCE	1U
 #define ZXBW_MODE_BOOTWEB	2U
 #define ZXBW_FLAG_UBI_REBUILT	0x01U
-#define ZXBW_BOARD_MASK		0x70U
+#define ZXBW_BOARD_MASK		0xf0U
 #define ZXBW_BOARD_F7610U	0x10U
 #define ZXBW_BOARD_F7610M0	0x20U
 #define ZXBW_BOARD_G7615	0x30U
 #define ZXBW_BOARD_HX5_FM1PRO	0x40U
 #define ZXBW_BOARD_G7615AV5	0x50U
 #define ZXBW_BOARD_G7611V2	0x60U
+#define ZXBW_BOARD_G7615_CT	0x70U
 
 struct zxbw_state {
 	uint32_t magic;
@@ -317,6 +321,7 @@ const struct mtd_info_entry *get_mtd_table(uint32_t *count);
 int hw_is_f7610m0(void);
 int hw_is_hx5_fm1pro(void);
 int hw_is_g7611v2(void);
+int hw_is_g7615_ct(void);
 const char *hw_get_model_name(void);
 
 /* UBI & Flash manager (ubi_flash.c) */

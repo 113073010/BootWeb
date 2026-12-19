@@ -630,6 +630,10 @@ static int check_oem_mtd_table(const char *out, const char **detected_model,
 		    strstr(out, "mtd6: 00100000") != NULL && strstr(out, "\"middle\"") != NULL &&
 		    strstr(out, "mtd7: 02300000") != NULL && strstr(out, "\"kernel1\"") != NULL &&
 		    strstr(out, "mtd8: 02300000") != NULL && strstr(out, "\"kernel2\"") != NULL;
+	int is_g7615_ct = strstr(out, "mtd1: 00300000") != NULL && strstr(out, "\"u-boot\"") != NULL &&
+			  strstr(out, "mtd8: 00200000") != NULL && strstr(out, "\"dbus\"") != NULL &&
+			  strstr(out, "mtd9: 03000000") != NULL && strstr(out, "\"kernel1\"") != NULL &&
+			  strstr(out, "mtd10: 03000000") != NULL && strstr(out, "\"kernel2\"") != NULL;
 	int is_g7615av5 = strstr(out, "mtd1: 00300000") != NULL && strstr(out, "\"u-boot\"") != NULL &&
 			  strstr(out, "mtd6: 00600000") != NULL && strstr(out, "\"middle\"") != NULL &&
 			  strstr(out, "mtd7: 03000000") != NULL && strstr(out, "\"kernel1\"") != NULL &&
@@ -639,6 +643,13 @@ static int check_oem_mtd_table(const char *out, const char **detected_model,
 		       strstr(out, "mtd7: 02800000") != NULL && strstr(out, "\"kernel1\"") != NULL &&
 		       strstr(out, "mtd8: 02800000") != NULL && strstr(out, "\"kernel2\"") != NULL;
 
+	if (is_g7615_ct) {
+		if (detected_model)
+			*detected_model = "G7615 CT";
+		if (bw_asset)
+			*bw_asset = "bootweb-g7615.uImage";
+		return 0;
+	}
 	if (is_g7615av5) {
 		if (detected_model)
 			*detected_model = (strstr(out, "G7611V2") || strstr(out, "vid=81")) ?

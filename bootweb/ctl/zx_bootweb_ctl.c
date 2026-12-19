@@ -26,6 +26,7 @@
 #define MTD1_ENV_SIZE		0x20000U
 #define MTD6_SIZE_131		0x100000U
 #define MTD6_SIZE_132		0x600000U
+#define MTD6_SIZE_G7615_CT	0x200000U
 #define MTD7_SIZE_CU		0x3000000U
 #define MTD7_SIZE_CT		0x2300000U
 #define MTD7_SIZE_G7615		0x2800000U
@@ -43,13 +44,14 @@
 #define ZXBW_MODE_OWRT		0U
 #define ZXBW_MODE_OEM_ONCE	1U
 #define ZXBW_MODE_BOOTWEB	2U
-#define ZXBW_BOARD_MASK		0x70U
+#define ZXBW_BOARD_MASK		0xf0U
 #define ZXBW_BOARD_F7610U	0x10U
 #define ZXBW_BOARD_F7610M0	0x20U
 #define ZXBW_BOARD_G7615	0x30U
 #define ZXBW_BOARD_HX5_FM1PRO	0x40U
 #define ZXBW_BOARD_G7615AV5	0x50U
 #define ZXBW_BOARD_G7611V2	0x60U
+#define ZXBW_BOARD_G7615_CT	0x70U
 
 #ifndef PONWRT_FIRMWARE
 static int is_zx279133_board(uint8_t flag)
@@ -286,6 +288,7 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 	int m1 = -1, m6 = -1, m7 = -1, m8 = -1;
 	uint32_t s1 = 0, s6 = 0, s7 = 0, s8 = 0;
 	int is_middle = 0;
+	int is_dbus = 0;
 
 	if (find_mtd_info("u-boot", &m1, &s1) != 0 ||
 	    (s1 != MTD1_SIZE_131 && s1 != MTD1_SIZE_132)) {
@@ -297,8 +300,10 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 		is_middle = 0;
 	} else if (find_mtd_info("middle", &m6, &s6) == 0) {
 		is_middle = 1;
+	} else if (find_mtd_info("dbus", &m6, &s6) == 0) {
+		is_dbus = 1;
 	} else {
-		fprintf(stderr, "Error: MTD partition 'middleware' or 'middle' not found\n");
+		fprintf(stderr, "Error: MTD partition 'middleware', 'middle' or 'dbus' not found\n");
 		return -1;
 	}
 
@@ -314,7 +319,21 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 
 	memset(cfg, 0, sizeof(*cfg));
 	if (s1 == MTD1_SIZE_132) {
-		if (s6 == MTD6_SIZE_132 && s7 == MTD7_SIZE_G7615AV5 &&
+		if (is_dbus && s6 == MTD6_SIZE_G7615_CT && s7 == MTD7_SIZE_G7615AV5 &&
+		    (s8 == MTD8_SIZE_G7615AV5 || s8 == MTD8_UNIFIED_SIZE_133)) {
+			cfg->board_flag = ZXBW_BOARD_G7615_CT;
+			cfg->mtd1_size = MTD1_SIZE_132;
+			cfg->mtd1_env_off = MTD1_ENV_OFF_132;
+			cfg->mtd6_size = MTD6_SIZE_G7615_CT;
+			cfg->ih_name = "G7615 BootWeb";
+			cfg->bootcmd_val =
+				"mw.l 0x8c000000 0; nand read 0x8e000000 0x1500000 0x40000; "
+				"bootm 0x8e000000; setenv bootargs; bootm 0x8c000000; run bootcmd_orig";
+			cfg->oem_bootcmd_fallback =
+				"setenv bootargs console=$(console) swiotlb=128 root=/dev/mtdblock12 ro "
+				"rootfstype=jffs2 pcie_pme=nomsi  vid=91 mem=$(memsize) patch=9ef80000;"
+				"bootm 0x88000240#conf@132SG;";
+		} else if (s6 == MTD6_SIZE_132 && s7 == MTD7_SIZE_G7615AV5 &&
 		    (s8 == MTD8_SIZE_G7615AV5 || s8 == MTD8_UNIFIED_SIZE_133)) {
 			int is_v2 = detect_is_g7611v2(m1, m7);
 			cfg->board_flag = is_v2 ? ZXBW_BOARD_G7611V2 : ZXBW_BOARD_G7615AV5;

@@ -978,6 +978,11 @@ int hw_is_hx5_fm1pro(void)
 	return 0;
 }
 
+int hw_is_g7615_ct(void)
+{
+	return 0;
+}
+
 int hw_is_g7611v2(void)
 {
 	static int s_is_g7611v2 = -1;
@@ -1072,6 +1077,20 @@ static const struct mtd_info_entry g_mtd_table_g7615[11] = {
 	{ "plugin_data",    0xcb00000U, 0x3500000U },
 };
 
+static const struct mtd_info_entry g_mtd_table_g7615_ct[11] = {
+	{ "u-boot",         0x0000000U, 0x0300000U },
+	{ "others",         0x0300000U, 0x0200000U },
+	{ "parameter_tags", 0x0500000U, 0x0400000U },
+	{ "wlan",           0x0900000U, 0x0400000U },
+	{ "usercfg",        0x0d00000U, 0x0800000U },
+	{ "dbus",           0x1500000U, 0x0200000U },
+	{ "kernel1",        0x1700000U, 0x3000000U },
+	{ "kernel2",        0x4700000U, 0x3000000U },
+	{ "framework",      0x7700000U, 0x1000000U },
+	{ "framework1",     0x8700000U, 0x1000000U },
+	{ "plugin_data",    0x9700000U, 0x6800000U },
+};
+
 int hw_is_f7610m0(void)
 {
 	return 0;
@@ -1080,6 +1099,81 @@ int hw_is_f7610m0(void)
 int hw_is_g7611v2(void)
 {
 	return 0;
+}
+
+int hw_is_g7615_ct(void)
+{
+	static int s_is_ct = -1;
+	static uint8_t pg[NAND_PAGE_SIZE];
+	uint32_t blk, p;
+
+	if (s_is_ct >= 0)
+		return s_is_ct;
+
+	/* 1. Detect OEM kernel1 partition size in OEM firmware header at 0x01700000 */
+	for (blk = KERNEL1_START_BLK; blk < KERNEL1_START_BLK + 8U; blk++) {
+		if (nand_block_is_bad(blk))
+			continue;
+		if (nand_read_page(blk, 0, pg) == 0 &&
+		    le32_r(pg + 0) == 0x99999999U &&
+		    le32_r(pg + 4) == 0x44444444U &&
+		    le32_r(pg + 8) == 0x55555555U &&
+		    le32_r(pg + 12) == 0xaaaaaaaaU &&
+		    le32_r(pg + 0x160U) == 0x01700000U) {
+			uint32_t k1_sz = le32_r(pg + 0x164U);
+			if (k1_sz == 0x03000000U) {
+				s_is_ct = 1;
+				return s_is_ct;
+			}
+			if (k1_sz == 0x02800000U) {
+				s_is_ct = 0;
+				return s_is_ct;
+			}
+		}
+		break;
+	}
+
+	/* 2. Check shared tail block (183..176) directly WITHOUT calling zxbw_load_state() */
+	for (blk = 183U; blk >= 176U; blk--) {
+		if (nand_block_is_bad(blk))
+			continue;
+		if (nand_read_page(blk, 0, pg) == 0) {
+			const struct zxbw_state *disk = (const struct zxbw_state *)pg;
+			if (disk->magic == ZXBW_STATE_MAGIC &&
+			    disk->version == ZXBW_STATE_VERSION &&
+			    crc32_ieee(disk, offsetof(struct zxbw_state, crc32)) == disk->crc32) {
+				uint8_t bf = disk->reserved0 & ZXBW_BOARD_MASK;
+				if (bf == ZXBW_BOARD_G7615_CT) {
+					s_is_ct = 1;
+					return s_is_ct;
+				}
+				if (bf == ZXBW_BOARD_G7615 || bf == ZXBW_BOARD_HX5_FM1PRO) {
+					s_is_ct = 0;
+					return s_is_ct;
+				}
+			}
+		}
+		break;
+	}
+
+	/* 3. Fallback: scan U-Boot env for vid=91 or 0x1500000 */
+	for (blk = MTD1_ENV_START_BLK; blk < MTD1_ENV_START_BLK + MTD1_ENV_NR_BLKS; blk++) {
+		if (nand_block_is_bad(blk))
+			continue;
+		for (p = 0; p < 4U; p++) {
+			if (nand_read_page(blk, p, pg) != 0)
+				break;
+			if (buf_contains_str(pg, NAND_PAGE_SIZE, "vid=91") ||
+			    buf_contains_str(pg, NAND_PAGE_SIZE, "0x1500000")) {
+				s_is_ct = 1;
+				return s_is_ct;
+			}
+		}
+		break;
+	}
+
+	s_is_ct = 0;
+	return s_is_ct;
 }
 
 int hw_is_hx5_fm1pro(void)
@@ -1091,6 +1185,10 @@ int hw_is_hx5_fm1pro(void)
 
 	if (s_is_hx5 >= 0)
 		return s_is_hx5;
+	if (hw_is_g7615_ct()) {
+		s_is_hx5 = 0;
+		return s_is_hx5;
+	}
 
 	/* 1. Detect OEM kernel1 product string in OEM firmware header at 0x01700000+0x180 */
 	for (blk = KERNEL1_START_BLK; blk < KERNEL1_START_BLK + 8U; blk++) {
@@ -1147,6 +1245,8 @@ int hw_is_hx5_fm1pro(void)
 
 const char *hw_get_model_name(void)
 {
+	if (hw_is_g7615_ct())
+		return "ZXHN G7615 CT (256MB)";
 	return hw_is_hx5_fm1pro() ? "HX5-FM1Pro (256MB)" : "ZXHN G7615 (256MB)";
 }
 
@@ -1154,6 +1254,8 @@ const struct mtd_info_entry *get_mtd_table(uint32_t *count)
 {
 	if (count)
 		*count = 11U;
+	if (hw_is_g7615_ct())
+		return g_mtd_table_g7615_ct;
 	return g_mtd_table_g7615;
 }
 #else
@@ -1236,6 +1338,11 @@ int hw_is_hx5_fm1pro(void)
 }
 
 int hw_is_g7611v2(void)
+{
+	return 0;
+}
+
+int hw_is_g7615_ct(void)
 {
 	return 0;
 }
