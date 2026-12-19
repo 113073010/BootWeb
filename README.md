@@ -1,6 +1,6 @@
 # BootWeb — 网页版 U-Boot 恢复台
 
-**BootWeb** 是专为 **`ZX279131,ZX279132,ZX279133** 编写的**免拆机、裸机运行**极简引导器与 Web 恢复控制台（类 Breed / 网页不死 U-Boot 体验），以及配套的 Windows / Linux 自动识别免拆安装工具（256 MiB SPI-NAND）。
+**BootWeb** 是专为 **ZX279131,ZX279132,ZX279133** 编写的**免拆机、裸机运行**极简引导器与 Web 恢复控制台（类 Breed / 网页不死 U-Boot 体验），以及配套的 Windows / Linux 自动识别免拆安装工具（256 MiB SPI-NAND）。
 
 > 相关固件源码仓库：[https://github.com/czghzh/openwrt](https://github.com/czghzh/immortalwrt-wen)
 
