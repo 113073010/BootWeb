@@ -84,7 +84,8 @@ int zxbw_save_state(const struct zxbw_state *st_in)
 	st.version = ZXBW_STATE_VERSION;
 #if defined(SOC_ZX279133)
 	if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U)
-		st.reserved0 |= hw_is_g7611v2() ? ZXBW_BOARD_G7611V2 : ZXBW_BOARD_G7615AV5;
+		st.reserved0 |= hw_is_g7715v5() ? ZXBW_BOARD_G7715V5 :
+				(hw_is_g7611v2() ? ZXBW_BOARD_G7611V2 : ZXBW_BOARD_G7615AV5);
 #elif defined(SOC_ZX279132)
 	if ((st.reserved0 & ZXBW_BOARD_MASK) == 0U)
 		st.reserved0 |= hw_is_g7615_ct() ? ZXBW_BOARD_G7615_CT :
@@ -250,7 +251,8 @@ void zxbw_get_identity(uint8_t mac[6], char sn[32])
 			bw_strlcpy(sn, ptag_sn, 32);
 		} else {
 #if defined(SOC_ZX279133)
-			bw_strlcpy(sn, hw_is_g7611v2() ? "G7611V2" : "G7615AV5", 32);
+			bw_strlcpy(sn, hw_is_g7715v5() ? "G7715V5" :
+				       (hw_is_g7611v2() ? "G7611V2" : "G7615AV5"), 32);
 #elif defined(SOC_ZX279132)
 			bw_strlcpy(sn, hw_is_g7615_ct() ? "G7615-CT" :
 				       (hw_is_hx5_fm1pro() ? "HX5-FM1Pro" : "G7615"), 32);
@@ -1882,7 +1884,8 @@ int uboot_env_ensure_order(void)
 #ifdef SOC_ZX279133
 	if (!mem_contains(orig_val, orig_val_len, "setenv bootargs") ||
 	    mem_contains(orig_val, orig_val_len, "mtdblock13") ||
-	    !mem_contains(orig_val, orig_val_len, hw_is_g7611v2() ? "vid=81" : "vid=104")) {
+	    (!hw_is_g7715v5() &&
+	     !mem_contains(orig_val, orig_val_len, hw_is_g7611v2() ? "vid=81" : "vid=104"))) {
 		orig_val = get_oem_bootcmd_fallback();
 		orig_val_len = (uint32_t)bw_strlen(orig_val);
 		need_orig = 1;

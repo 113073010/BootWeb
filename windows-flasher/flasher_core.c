@@ -378,9 +378,13 @@ static int tn_exec(struct telnet_conn *tn, const char *cmd, int timeout_ms,
 				}
 			}
 			if (hit) {
-				/* __DONE_ 标记已出现，表示命令已执行完毕，立即退出，
-				 * 不再等待后续换行，避免部分设备输出格式差异导致空转超时 */
-				break;
+				/* Ensure at least the exit-code digit after __DONE_<tag>__:
+				 * has arrived so split TCP packets do not misread rc as 0,
+				 * without stalling forever if a trailing newline is missing. */
+				char *after_done = hit + strlen(expect_pat);
+				if (*after_done >= '0' && *after_done <= '9' &&
+				    (strpbrk(after_done, "\r\n# ") != NULL || strlen(after_done) >= 2))
+					break;
 			}
 		}
 		int rem_ms = (int)((deadline - time(NULL)) * 1000);
@@ -765,7 +769,7 @@ int flasher_check_status(const struct flasher_config *cfg,
 		return -1;
 
 	emit_log(cb, "已登录原厂系统 Telnet，正在检查内核与分区表...");
-	if (tn_exec(&tn, "uname -a; cat /proc/cmdline 2>/dev/null; cat /proc/mtd", 8000, out, sizeof(out), &rc, tn_exec_log_cb, (void *)cb) == 0) {
+	if (tn_exec(&tn, "uname -a; cat /proc/cmdline /proc/csp/boardtype /proc/capability/boardtype 2>/dev/null; cat /proc/mtd", 8000, out, sizeof(out), &rc, tn_exec_log_cb, (void *)cb) == 0) {
 		const char *model = NULL;
 		if (check_oem_mtd_table(out, &model, NULL) == 0) {
 			emit_log(cb, "原厂分区校验: 识别为 %s（u-boot / mtd6 / kernel1 / kernel2 正常）", model);
@@ -828,7 +832,7 @@ int flasher_install_bootweb(const struct flasher_config *cfg,
 	/* Verify MTD partition layout strictly before writing anything */
 	{
 		const char *model = NULL;
-		if (tn_exec(&tn, "uname -n 2>/dev/null; cat /proc/cmdline 2>/dev/null; cat /proc/mtd", 8000, out, sizeof(out), &rc, NULL, NULL) != 0 ||
+		if (tn_exec(&tn, "uname -n 2>/dev/null; cat /proc/cmdline /proc/csp/boardtype /proc/capability/boardtype 2>/dev/null; cat /proc/mtd", 8000, out, sizeof(out), &rc, NULL, NULL) != 0 ||
 		    check_oem_mtd_table(out, &model, &bw_name) != 0) {
 			emit_log(cb, "安全校验拦截：设备 MTD 分区表与已适配机型预期不符，已中止操作！\n%s", out);
 			tn_close(&tn);

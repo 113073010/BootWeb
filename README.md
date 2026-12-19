@@ -151,12 +151,12 @@ python3 bootweb/install_from_telnet.py --host 192.168.1.1
 
 ### 第四步：升级 BootWeb 自身
 
-- **网页端升级（推荐）**：进入 `http://192.168.1.1/`，在 **「更新 BootWeb」** 区域选择新版镜像（`ZX279131` 机型为 `bootweb.uImage`，`ZX279132` `G7615 / HX5-FM1Pro` 机型为 `bootweb-g7615.uImage`，`ZX279133` `G7615AV5 / G7611V2 / G7715V5` 机型为 `bootweb-133.uImage`，体积均在 `4 KiB ~ 256 KiB` 之间），点击 **「上传并更新 BootWeb」**，提示校验写入成功后点击「立即重启设备」即可进入新版恢复台。
+- **网页端升级（推荐）**：进入 `http://192.168.1.1/`，在 **「更新 BootWeb」** 区域选择新版镜像（`ZX279131` 机型为 `bootweb.uImage`，`ZX279132` `G7615 移动版 / 电信版 / HX5-FM1Pro` 机型为 `bootweb-g7615.uImage`，`ZX279133` `G7615AV5 / G7611V2 / G7715V5` 机型为 `bootweb-133.uImage`，体积均在 `4 KiB ~ 256 KiB` 之间），点击 **「上传并更新 BootWeb」**，提示校验写入成功后点击「立即重启设备」即可进入新版恢复台。
 - **OpenWrt 命令行升级**：
   ```sh
   # ZX279131 (F7610 / F7610U / F4610U / F7610M0)
   zx_bootweb_ctl update-bootweb /tmp/bootweb.uImage
-  # ZX279132 (G7615 / HX5-FM1Pro)
+  # ZX279132 (G7615 移动版 / 电信版 / HX5-FM1Pro)
   zx_bootweb_ctl update-bootweb /tmp/bootweb-g7615.uImage
   # ZX279133 (G7615AV5 / G7611V2 / G7715V5)
   zx_bootweb_ctl update-bootweb /tmp/bootweb-133.uImage

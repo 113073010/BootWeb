@@ -52,11 +52,13 @@
 #define ZXBW_BOARD_G7615AV5	0x50U
 #define ZXBW_BOARD_G7611V2	0x60U
 #define ZXBW_BOARD_G7615_CT	0x70U
+#define ZXBW_BOARD_G7715V5	0x80U
 
 #ifndef PONWRT_FIRMWARE
 static int is_zx279133_board(uint8_t flag)
 {
-	return flag == ZXBW_BOARD_G7615AV5 || flag == ZXBW_BOARD_G7611V2;
+	return flag == ZXBW_BOARD_G7615AV5 || flag == ZXBW_BOARD_G7611V2 ||
+	       flag == ZXBW_BOARD_G7715V5;
 }
 #endif
 
@@ -244,6 +246,37 @@ static int detect_is_g7611v2(int m1_idx, int m7_idx)
 	return 0;
 }
 
+static int detect_is_g7715v5(int m7_idx)
+{
+	if (file_contains_str("/tmp/sysinfo/board_name", "g7715") ||
+	    file_contains_str("/proc/device-tree/compatible", "g7715") ||
+	    file_contains_str("/proc/device-tree/model", "G7715") ||
+	    file_contains_str("/proc/csp/boardtype", "G7715") ||
+	    file_contains_str("/proc/capability/boardtype", "G7715") ||
+	    file_contains_str("/proc/sys/kernel/hostname", "G7715"))
+		return 1;
+
+	if (m7_idx >= 0) {
+		char dev[32];
+		int fd;
+		snprintf(dev, sizeof(dev), "/dev/mtd%d", m7_idx);
+		fd = open(dev, O_RDONLY);
+		if (fd >= 0) {
+			uint8_t buf[512];
+			ssize_t r = read(fd, buf, sizeof(buf));
+			close(fd);
+			if (r >= 0x1c0 &&
+			    buf[0] == 0x99U && buf[1] == 0x99U &&
+			    buf[4] == 0x44U && buf[5] == 0x44U) {
+				buf[0x1bf] = '\0';
+				if (strstr((const char *)(buf + 0x180), "G7715") != NULL)
+					return 1;
+			}
+		}
+	}
+	return 0;
+}
+
 static int find_mtd_info(const char *label, int *idx_out, uint32_t *size_out)
 {
 	FILE *fp = fopen("/proc/mtd", "r");
@@ -335,8 +368,10 @@ static int detect_device_mtd(int *mtd1_idx, int *mtd6_idx, int *mtd8_idx,
 				"bootm 0x88000240#conf@132SG;";
 		} else if (s6 == MTD6_SIZE_132 && s7 == MTD7_SIZE_G7615AV5 &&
 		    (s8 == MTD8_SIZE_G7615AV5 || s8 == MTD8_UNIFIED_SIZE_133)) {
-			int is_v2 = detect_is_g7611v2(m1, m7);
-			cfg->board_flag = is_v2 ? ZXBW_BOARD_G7611V2 : ZXBW_BOARD_G7615AV5;
+			int is_7715 = detect_is_g7715v5(m7);
+			int is_v2 = is_7715 ? 0 : detect_is_g7611v2(m1, m7);
+			cfg->board_flag = is_7715 ? ZXBW_BOARD_G7715V5 :
+					  (is_v2 ? ZXBW_BOARD_G7611V2 : ZXBW_BOARD_G7615AV5);
 			cfg->mtd1_size = MTD1_SIZE_132;
 			cfg->mtd1_env_off = MTD1_ENV_OFF_132;
 			cfg->mtd6_size = MTD6_SIZE_132;

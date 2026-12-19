@@ -242,7 +242,7 @@ static void *worker_thread(void *arg)
 	[self appendLog:@"说明：本工具仅免拆刷入网页版 U-Boot (BootWeb)，刷完自动打开恢复页面，请在该页面自行上传 OpenWrt 固件。"];
 	[self appendLog:@"支持型号如下：（更多机型添加中）"];
 	[self appendLog:@"ZX279131 : F7610 / F7610U / F4610U / F7610M0"];
-	[self appendLog:@"ZX279132 : G7615 / HX5-FM1Pro"];
+	[self appendLog:@"ZX279132 : G7615 (移动/电信) / HX5-FM1Pro"];
 	[self appendLog:@"ZX279133 : G7615AV5 / G7611V2 / G7715V5"];
 }
 

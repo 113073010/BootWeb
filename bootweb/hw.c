@@ -1051,8 +1051,54 @@ int hw_is_g7611v2(void)
 	return s_is_g7611v2;
 }
 
+int hw_is_g7715v5(void)
+{
+	static int s_is_g7715v5 = -1;
+	static uint8_t pg[NAND_PAGE_SIZE];
+	struct zxbw_state st;
+	uint32_t blk;
+
+	if (s_is_g7715v5 >= 0)
+		return s_is_g7715v5;
+
+	/* 1. Persisted board flag in zxbw_state */
+	if (zxbw_load_state(&st) == 0) {
+		uint8_t bf = st.reserved0 & ZXBW_BOARD_MASK;
+		if (bf == ZXBW_BOARD_G7715V5) {
+			s_is_g7715v5 = 1;
+			return s_is_g7715v5;
+		}
+		if (bf == ZXBW_BOARD_G7615AV5 || bf == ZXBW_BOARD_G7611V2) {
+			s_is_g7715v5 = 0;
+			return s_is_g7715v5;
+		}
+	}
+
+	/* 2. Detect OEM kernel1 product string in OEM firmware header at 0x01700000+0x180 */
+	for (blk = KERNEL1_START_BLK; blk < KERNEL1_START_BLK + 8U; blk++) {
+		if (nand_block_is_bad(blk))
+			continue;
+		if (nand_read_page(blk, 0, pg) == 0 &&
+		    le32_r(pg + 0) == 0x99999999U &&
+		    le32_r(pg + 4) == 0x44444444U &&
+		    le32_r(pg + 8) == 0x55555555U &&
+		    le32_r(pg + 12) == 0xaaaaaaaaU) {
+			if (buf_contains_str(pg + 0x180U, 0x40U, "G7715")) {
+				s_is_g7715v5 = 1;
+				return s_is_g7715v5;
+			}
+		}
+		break;
+	}
+
+	s_is_g7715v5 = 0;
+	return s_is_g7715v5;
+}
+
 const char *hw_get_model_name(void)
 {
+	if (hw_is_g7715v5())
+		return "ZXHN G7715V5 (256MB)";
 	return hw_is_g7611v2() ? "ZXHN G7611V2 (256MB)" : "ZXHN G7615AV5 (256MB)";
 }
 
@@ -1097,6 +1143,11 @@ int hw_is_f7610m0(void)
 }
 
 int hw_is_g7611v2(void)
+{
+	return 0;
+}
+
+int hw_is_g7715v5(void)
 {
 	return 0;
 }
@@ -1338,6 +1389,11 @@ int hw_is_hx5_fm1pro(void)
 }
 
 int hw_is_g7611v2(void)
+{
+	return 0;
+}
+
+int hw_is_g7715v5(void)
 {
 	return 0;
 }

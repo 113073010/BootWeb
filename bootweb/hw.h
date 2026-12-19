@@ -195,6 +195,7 @@
 #define ZXBW_BOARD_G7615AV5	0x50U
 #define ZXBW_BOARD_G7611V2	0x60U
 #define ZXBW_BOARD_G7615_CT	0x70U
+#define ZXBW_BOARD_G7715V5	0x80U
 
 struct zxbw_state {
 	uint32_t magic;
@@ -321,6 +322,7 @@ const struct mtd_info_entry *get_mtd_table(uint32_t *count);
 int hw_is_f7610m0(void);
 int hw_is_hx5_fm1pro(void);
 int hw_is_g7611v2(void);
+int hw_is_g7715v5(void);
 int hw_is_g7615_ct(void);
 const char *hw_get_model_name(void);
 
