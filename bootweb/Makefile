@@ -11,7 +11,7 @@ endif
 OBJCOPY := $(CROSS_COMPILE)objcopy
 LINUX_CC ?= $(CC)
 
-CFLAGS := -Os -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie \
+CFLAGS := -Os -ffreestanding -fno-builtin -fno-builtin-memcpy -fno-builtin-memset -fno-stack-protector -fno-pic -fno-pie \
 	-mstrict-align -mgeneral-regs-only -ffixed-x18 -Wall -Wextra -Werror
 LDFLAGS := -nostdlib -static -Wl,--no-warn-rwx-segments -T bootweb.ld
 
