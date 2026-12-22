@@ -9,7 +9,7 @@ ifeq ($(origin CC),default)
 CC := $(CROSS_COMPILE)gcc
 endif
 OBJCOPY := $(CROSS_COMPILE)objcopy
-LINUX_CC ?= $(CC)
+LINUX_CC ?= $(firstword $(wildcard /usr/bin/gcc) gcc)
 
 CFLAGS := -Os -ffreestanding -fno-builtin -fno-builtin-memcpy -fno-builtin-memset -fno-stack-protector -fno-pic -fno-pie \
 	-mstrict-align -mgeneral-regs-only -ffixed-x18 -Wall -Wextra -Werror
