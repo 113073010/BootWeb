@@ -1,0 +1,44 @@
+name: Build BootWeb
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3 make zip
+          aarch64-linux-gnu-gcc --version | head -1
+
+      - name: Build bootweb images
+        run: make -C bootweb all
+
+      - name: Build Windows/Linux flasher
+        run: make -C windows-flasher all
+
+      - name: Stage dist
+        run: |
+          mkdir -p dist
+          cp bootweb/bootweb.uImage bootweb/bootweb-g7615.uImage bootweb/bootweb-133.uImage dist/
+          cp bootweb/ctl/zx_bootweb_ctl bootweb/ctl/zx_bootweb_ctl_ponwrt dist/ 2>/dev/null || true
+          cp windows-flasher/support/* dist/ 2>/dev/null || true
+          cp windows-flasher/BootWeb*.exe dist/ 2>/dev/null || true
+          cp windows-flasher/flasher-linux-cli dist/ 2>/dev/null || true
+          ls -la dist/
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootweb-build
+          path: dist/
+          if-no-files-found: error
