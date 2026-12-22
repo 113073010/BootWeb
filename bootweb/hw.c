@@ -2,23 +2,29 @@
 #include "hw.h"
 #include <stdarg.h>
 
+/* GCC 13 may turn the byte loops below into calls to memcpy/memset/memcpy.
+ * This image links -nostdlib (freestanding), so provide the standard symbols
+ * as aliases of the built-in byte loops and block the idiom recognition. */
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
 void *bw_memcpy(void *dst, const void *src, size_t n)
 {
-	uint8_t *d = (uint8_t *)dst;
+	volatile uint8_t *d = (volatile uint8_t *)dst;
 	const uint8_t *s = (const uint8_t *)src;
 	while (n--)
 		*d++ = *s++;
 	return dst;
 }
 
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
 void *bw_memset(void *s, int c, size_t n)
 {
-	uint8_t *p = (uint8_t *)s;
+	volatile uint8_t *p = (volatile uint8_t *)s;
 	while (n--)
 		*p++ = (uint8_t)c;
 	return s;
 }
 
+__attribute__((optimize("no-tree-loop-distribute-patterns")))
 int bw_memcmp(const void *a, const void *b, size_t n)
 {
 	const uint8_t *x = (const uint8_t *)a;
@@ -30,6 +36,19 @@ int bw_memcmp(const void *a, const void *b, size_t n)
 		y++;
 	}
 	return 0;
+}
+
+/* Standard symbols the compiler is free to emit (aliases). */
+void *memcpy(void *dst, const void *src, size_t n) { return bw_memcpy(dst, src, n); }
+void *memset(void *s, int c, size_t n) { return bw_memset(s, c, n); }
+int memcmp(const void *a, const void *b, size_t n) { return bw_memcmp(a, b, n); }
+void *memmove(void *dst, const void *src, size_t n)
+{
+	uint8_t *d = (uint8_t *)dst;
+	const uint8_t *s = (const uint8_t *)src;
+	if (d < s) { while (n--) *d++ = *s++; }
+	else { d += n; s += n; while (n--) *--d = *--s; }
+	return dst;
 }
 
 size_t bw_strlen(const char *s)
