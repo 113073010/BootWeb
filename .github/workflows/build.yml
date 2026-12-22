@@ -17,11 +17,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-aarch64-linux-gnu gcc-mingw-w64-x86-64 python3 make zip
+            gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-mingw-w64-x86-64 python3 make zip
           aarch64-linux-gnu-gcc --version | head -1
 
       - name: Build bootweb images
-        run: make -C bootweb all
+        run: make -C bootweb all LINUX_CC="aarch64-linux-gnu-gcc --sysroot=/usr/aarch64-linux-gnu"
 
       - name: Build Windows/Linux flasher
         run: make -C windows-flasher all
